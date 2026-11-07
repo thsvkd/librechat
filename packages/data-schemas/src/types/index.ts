@@ -19,6 +19,7 @@ export * from './transaction';
 export * from './message';
 export * from './agent';
 export * from './agentApiKey';
+export * from './billing';
 export * from './agentCategory';
 export * from './codeEnvironment';
 export * from './role';

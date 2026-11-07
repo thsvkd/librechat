@@ -1,3 +1,8 @@
+import {
+  createBillingEventModel,
+  createBillingOrderModel,
+  createBillingSubscriptionModel,
+} from './billing';
 import { createAgentQueuedTurnModel, createAgentQueuedTurnSequenceModel } from './queuedTurn';
 import { createAgentTriggerLaneSequenceModel } from './triggerLaneSequence';
 import { createScheduleModel, createScheduleRunModel } from './schedule';
@@ -69,6 +74,9 @@ export function createModels(mongoose: typeof import('mongoose')): {
   SubagentContent: ReturnType<typeof createSubagentContentModel>;
   Agent: ReturnType<typeof createAgentModel>;
   AgentApiKey: ReturnType<typeof createAgentApiKeyModel>;
+  BillingOrder: ReturnType<typeof createBillingOrderModel>;
+  BillingEvent: ReturnType<typeof createBillingEventModel>;
+  BillingSubscription: ReturnType<typeof createBillingSubscriptionModel>;
   AgentCategory: ReturnType<typeof createAgentCategoryModel>;
   MCPServer: ReturnType<typeof createMCPServerModel>;
   Role: ReturnType<typeof createRoleModel>;
@@ -124,6 +132,9 @@ export function createModels(mongoose: typeof import('mongoose')): {
     SubagentContent: createSubagentContentModel(mongoose),
     Agent: createAgentModel(mongoose),
     AgentApiKey: createAgentApiKeyModel(mongoose),
+    BillingOrder: createBillingOrderModel(mongoose),
+    BillingEvent: createBillingEventModel(mongoose),
+    BillingSubscription: createBillingSubscriptionModel(mongoose),
     AgentCategory: createAgentCategoryModel(mongoose),
     MCPServer: createMCPServerModel(mongoose),
     Role: createRoleModel(mongoose),

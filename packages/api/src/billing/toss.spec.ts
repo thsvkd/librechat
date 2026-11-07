@@ -1,0 +1,113 @@
+import { createTossClient } from './toss';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+describe('createTossClient', () => {
+  const secretKey = 'sk_test_sample';
+
+  it('confirms with Basic auth, the given amount and an idempotency key', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValue(jsonResponse({ status: 'DONE', paymentKey: 'pk_1' }));
+    const client = createTossClient({ secretKey, fetchImpl: fetchImpl as never });
+
+    const result = await client.confirmPayment({
+      paymentKey: 'pk_1',
+      orderId: 'lc_o1',
+      amount: 5000,
+    });
+
+    expect(result).toEqual({ ok: true, status: 'DONE', paymentKey: 'pk_1' });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://api.tosspayments.com/v1/payments/confirm');
+    expect(init.method).toBe('POST');
+    expect(init.headers.Authorization).toBe(
+      `Basic ${Buffer.from(`${secretKey}:`).toString('base64')}`,
+    );
+    expect(init.headers['Idempotency-Key']).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(JSON.parse(init.body)).toEqual({ paymentKey: 'pk_1', orderId: 'lc_o1', amount: 5000 });
+  });
+
+  it('derives the same idempotency key for the same payment, so retries are safe', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValue(jsonResponse({ status: 'DONE', paymentKey: 'pk_1' }));
+    const client = createTossClient({ secretKey, fetchImpl: fetchImpl as never });
+    const call = () =>
+      client.confirmPayment({ paymentKey: 'pk_1', orderId: 'lc_o1', amount: 5000 });
+
+    await call();
+    await call();
+
+    const keys = fetchImpl.mock.calls.map(([, init]) => init.headers['Idempotency-Key']);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it('maps 404 to not_found and non-2xx to rejected without retaining the body', async () => {
+    const fetch404 = jest
+      .fn()
+      .mockResolvedValue(jsonResponse({ message: '찾을 수 없습니다' }, 404));
+    const client404 = createTossClient({ secretKey, fetchImpl: fetch404 as never });
+    await expect(client404.getPayment('pk_x')).resolves.toEqual({
+      ok: false,
+      code: 'not_found',
+      status: 404,
+    });
+
+    const fetch400 = jest
+      .fn()
+      .mockResolvedValue(jsonResponse({ code: 'REJECT_CARD_PAYMENT', message: '카드 거부' }, 400));
+    const client400 = createTossClient({ secretKey, fetchImpl: fetch400 as never });
+    const rejected = await client400.confirmPayment({ paymentKey: 'pk', orderId: 'o', amount: 1 });
+    expect(rejected).toEqual({ ok: false, code: 'rejected', status: 400 });
+    expect(JSON.stringify(rejected)).not.toContain('카드 거부');
+  });
+
+  it('maps auth failure to unauthorized', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(jsonResponse({}, 403));
+    const client = createTossClient({ secretKey, fetchImpl: fetchImpl as never });
+    await expect(client.getPayment('pk')).resolves.toMatchObject({
+      ok: false,
+      code: 'unauthorized',
+    });
+  });
+
+  it('maps transport failure to network', async () => {
+    const fetchImpl = jest.fn().mockRejectedValue(new Error('socket hang up'));
+    const client = createTossClient({ secretKey, fetchImpl: fetchImpl as never });
+    await expect(
+      client.confirmPayment({ paymentKey: 'pk', orderId: 'o', amount: 1 }),
+    ).resolves.toEqual({ ok: false, code: 'network' });
+  });
+
+  it('reads status, amount and cancellation from a payment lookup', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({ status: 'CANCELED', amount: 5000, canceledAt: '2026-11-08T00:00:00Z' }),
+      );
+    const client = createTossClient({ secretKey, fetchImpl: fetchImpl as never });
+
+    await expect(client.getPayment('pk_1')).resolves.toEqual({
+      ok: true,
+      status: 'CANCELED',
+      amount: 5000,
+      canceled: true,
+    });
+  });
+
+  it('refuses to parse a malformed success body into a grantable state', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(jsonResponse({ unexpected: true }));
+    const client = createTossClient({ secretKey, fetchImpl: fetchImpl as never });
+    await expect(
+      client.confirmPayment({ paymentKey: 'pk', orderId: 'o', amount: 1 }),
+    ).resolves.toEqual({ ok: false, code: 'malformed_response' });
+  });
+});

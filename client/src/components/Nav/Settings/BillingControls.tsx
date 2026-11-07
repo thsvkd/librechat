@@ -1,5 +1,7 @@
-import { Skeleton } from '@librechat/client';
+import { useState } from 'react';
+import { Skeleton, Button, OGDialogTrigger, DialogLayer } from '@librechat/client';
 import AutoRefillSettings from '../SettingsTabs/Balance/AutoRefillSettings';
+import TopUpDialog from '~/components/Billing/TopUpDialog';
 import useBalanceSummary from '~/hooks/useBalanceSummary';
 import { formatBalanceAmount } from '~/utils';
 import Balance from '~/components/Balance';
@@ -8,6 +10,24 @@ import { useLocalize } from '~/hooks';
 /** The same reading the context gauge shows, so both surfaces agree. */
 export function TokenCredits() {
   return <Balance />;
+}
+
+/** Entry point for buying credits; only registered when the server advertises plans. */
+export function TopUp() {
+  const localize = useLocalize();
+  const [open, setOpen] = useState(false);
+  return (
+    /* The settings surface is a Headless UI panel, so the payment dialog it opens needs its own
+       DialogLayer to stack above it, the same way the settings dialog wraps its own popovers. */
+    <DialogLayer>
+      <OGDialogTrigger asChild>
+        <Button size="sm" className="justify-self-start">
+          {localize('com_ui_billing_top_up')}
+        </Button>
+      </OGDialogTrigger>
+      <TopUpDialog open={open} onOpenChange={setOpen} />
+    </DialogLayer>
+  );
 }
 
 export function AutoRefill() {

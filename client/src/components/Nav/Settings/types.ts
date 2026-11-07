@@ -41,6 +41,9 @@ export type SectionId =
 
 export interface SettingsContextValue {
   balanceEnabled: boolean;
+  /** True only when the server advertises purchasable plans, so a top-up entry appears where
+   *  payment actually works. */
+  billingEnabled: boolean;
   hasAnyPersonalizationFeature: boolean;
   hasMemoryOptOut: boolean;
   hasStatefulCodeSessions: boolean;

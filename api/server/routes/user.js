@@ -70,5 +70,6 @@ router.post(
   verifyEmailLimiter,
   resendVerificationController,
 );
+router.post('/balance/ensure', requireJwtAuth, require('~/server/controllers/EnsureBalance'));
 
 module.exports = router;

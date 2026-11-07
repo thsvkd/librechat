@@ -19,6 +19,10 @@ type ErasureMethods = Pick<
   | 'deleteTransactions'
   | 'deleteUserKey'
   | 'deleteBalances'
+  | 'findBillingOrdersForErasure'
+  | 'deleteBillingOrders'
+  | 'deleteBillingEventsByOrderIds'
+  | 'deleteBillingSubscriptionForUser'
   | 'deletePresets'
   | 'deleteAllUserPluginAuths'
   | 'getFiles'
@@ -253,6 +257,12 @@ export async function eraseUserData(
   }
   await deps.deleteUserKey({ userId, all: true });
   await deps.deleteBalances({ user: userObjectId });
+  /* Payment history goes with the account: orders by user, then their webhook events by the
+     order ids they carried. Subscription (Phase C) deletes through the same cascade when wired. */
+  const billingOrders = await deps.findBillingOrdersForErasure({ userId: userObjectId });
+  await deps.deleteBillingEventsByOrderIds(billingOrders.map((order) => order.orderId));
+  await deps.deleteBillingSubscriptionForUser({ userId: userObjectId });
+  await deps.deleteBillingOrders({ userId: userObjectId });
   await deps.deletePresets(userId);
   await deps.deleteAllUserPluginAuths(userId);
   await deps.deleteSharedLinks(userId);
