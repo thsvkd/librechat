@@ -24,6 +24,10 @@ export type TossGetResult =
   | { ok: true; status: string; amount: number; canceled: boolean }
   | { ok: false; code: TossFailureCode; status?: number };
 
+export type TossCancelResult =
+  | { ok: true; status: string; canceledAmount: number }
+  | { ok: false; code: TossFailureCode; status?: number };
+
 export interface TossClient {
   /** Server-side confirm of a payment-window payment with the amount the server stored. */
   confirmPayment(args: {
@@ -31,17 +35,27 @@ export interface TossClient {
     orderId: string;
     amount: number;
   }): Promise<TossConfirmResult>;
-  /** Direct lookup used by the webhook path and reconciliation. */
-  getPayment(orderId: string): Promise<TossGetResult>;
+  /** Direct lookup used by the webhook path and reconciliation; keyed by paymentKey. */
+  getPayment(paymentKey: string): Promise<TossGetResult>;
+  /** Full or partial cancellation of a confirmed payment. The cancel reason is sent in the
+   *  Toss-mandated `Cancel-Reason` header as a URL-encoded safe code, never free text. */
+  cancelPayment(args: {
+    paymentKey: string;
+    cancelReason: string;
+    cancelAmount?: number;
+  }): Promise<TossCancelResult>;
 }
 
 const TOSS_BASE = 'https://api.tosspayments.com';
 
+/** Only the fields this module reads; unknown Toss fields are ignored, never retained. */
 interface TossPaymentResponse {
   status?: unknown;
   paymentKey?: unknown;
   orderId?: unknown;
   amount?: unknown;
+  canceledAmount?: unknown;
+  cancelableAmount?: unknown;
   canceledAt?: unknown;
 }
 
@@ -73,7 +87,12 @@ export function createTossClient(deps: {
 
   async function request(
     path: string,
-    init: { method: 'GET' | 'POST'; body?: unknown; idempotencySeed?: string },
+    init: {
+      method: 'GET' | 'POST';
+      body?: unknown;
+      idempotencySeed?: string;
+      extraHeaders?: Record<string, string>;
+    },
   ): Promise<{ ok: true; json: unknown } | { ok: false; code: TossFailureCode; status?: number }> {
     let response: Response;
     try {
@@ -85,6 +104,7 @@ export function createTossClient(deps: {
           ...(init.idempotencySeed
             ? { 'Idempotency-Key': idempotencyKey(init.idempotencySeed) }
             : {}),
+          ...(init.extraHeaders ?? {}),
         },
         ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
         signal: AbortSignal.timeout(timeoutMs),
@@ -138,11 +158,11 @@ export function createTossClient(deps: {
       };
     },
 
-    async getPayment(orderId) {
+    async getPayment(paymentKey) {
       /* The lookup endpoint is keyed by paymentKey; callers (webhook path) always have it from
-         the event payload. OrderId→paymentKey resolution stays in the order row, so no extra
-         list endpoint and no unfiltered search. */
-      const result = await request(`/v1/payments/${encodeURIComponent(orderId)}`, {
+         the event payload or the order row. OrderId→paymentKey resolution stays in the order
+         row, so no extra list endpoint and no unfiltered search. */
+      const result = await request(`/v1/payments/${encodeURIComponent(paymentKey)}`, {
         method: 'GET',
       });
       if (!result.ok) {
@@ -159,6 +179,40 @@ export function createTossClient(deps: {
         amount: payment.amount,
         canceled: typeof payment?.canceledAt === 'string' || status === 'CANCELED',
       };
+    },
+
+    async cancelPayment({ paymentKey, cancelReason, cancelAmount }) {
+      /* The deterministic seed makes a retried cancel collapse into one upstream cancellation;
+         Toss answers REJECT on the second attempt, which the caller treats as already-canceled. */
+      const result = await request(`/v1/payments/${encodeURIComponent(paymentKey)}/cancel`, {
+        method: 'POST',
+        body: cancelAmount != null ? { cancelAmount } : {},
+        idempotencySeed: `cancel:${paymentKey}:${cancelAmount ?? 'full'}:${cancelReason}`,
+        extraHeaders: { 'Cancel-Reason': encodeURIComponent(cancelReason) },
+      });
+      if (!result.ok) {
+        return result;
+      }
+      const payment = asPaymentResponse(result.json);
+      const status = typeof payment?.status === 'string' ? payment.status : '';
+      if (!status) {
+        return { ok: false, code: 'malformed_response' };
+      }
+      /* V2 exposes `canceledAmount`; older payloads only total the payment and what remains
+         cancelable, so derive the delta from those when absent. */
+      let canceledAmount = NaN;
+      if (typeof payment?.canceledAmount === 'number') {
+        canceledAmount = payment.canceledAmount;
+      } else if (
+        typeof payment?.amount === 'number' &&
+        typeof payment?.cancelableAmount === 'number'
+      ) {
+        canceledAmount = payment.amount - payment.cancelableAmount;
+      }
+      if (isNaN(canceledAmount)) {
+        return { ok: false, code: 'malformed_response' };
+      }
+      return { ok: true, status, canceledAmount };
     },
   };
 }

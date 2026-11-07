@@ -67,6 +67,17 @@ const billingOrderSchema: Schema<IBillingOrder> = new Schema<IBillingOrder>(
     lastEventType: {
       type: String,
     },
+    /** Running total of KRW canceled against this payment (see the type doc). */
+    canceledAmountKrw: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    /** The ledger transaction that carries the credit recovery; doubles as the recover fence. */
+    recoveredTxId: {
+      type: Schema.Types.ObjectId,
+      default: null,
+    },
     tenantId: {
       type: String,
       index: true,
@@ -80,6 +91,11 @@ billingOrderSchema.index({ userId: 1, createdAt: -1 });
 billingOrderSchema.index(
   { creditedTxId: 1 },
   { unique: true, partialFilterExpression: { creditedTxId: { $type: 'objectId' } } },
+);
+/** At most one recovery transaction per order even if two cancel paths race. */
+billingOrderSchema.index(
+  { recoveredTxId: 1 },
+  { unique: true, partialFilterExpression: { recoveredTxId: { $type: 'objectId' } } },
 );
 
 /**

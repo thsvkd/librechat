@@ -6,8 +6,10 @@ jest.mock('~/models', () => ({
 }));
 
 const mockConfirmPayment = jest.fn();
+const mockRefundCredits = jest.fn();
 jest.mock('../../services/billingConfirmService', () => ({
   confirmPayment: (args) => mockConfirmPayment(args),
+  refundCredits: (args) => mockRefundCredits(args),
   getTossClient: jest.fn(),
 }));
 
@@ -120,6 +122,64 @@ describe('POST /api/billing/webhook', () => {
     expect(mockConfirmPayment).not.toHaveBeenCalled();
   });
 
+  it('recovers the proportional part of a partial-cancel snapshot', async () => {
+    db.claimBillingEvent.mockResolvedValue(true);
+    db.findBillingOrderByOrderId.mockResolvedValue({
+      orderId: 'lc_order',
+      userId: 'u1',
+      status: 'credited',
+    });
+    mockRefundCredits.mockResolvedValue({ ok: true, status: 'recovered', recovered: 180000 });
+
+    const partial = {
+      eventType: 'PAYMENT_STATUS_CHANGED',
+      data: {
+        paymentKey: 'pk_1',
+        orderId: 'lc_order',
+        status: 'PARTIAL_CANCELED',
+        canceledAmount: 1000,
+        eventId: 'evt-3',
+      },
+    };
+    const res = await signedRequest(JSON.stringify(partial));
+
+    expect(res.status).toBe(200);
+    expect(mockRefundCredits).toHaveBeenCalledWith({
+      orderId: 'lc_order',
+      cancelAmountKrw: 1000,
+      cancelReason: 'webhook_partial_cancel',
+    });
+  });
+
+  it('records a PARTIAL_CANCELED lifecycle without an amount to recover', async () => {
+    db.claimBillingEvent.mockResolvedValue(true);
+    db.findBillingOrderByOrderId.mockResolvedValue({
+      orderId: 'lc_order',
+      userId: 'u1',
+      status: 'credited',
+    });
+    db.setBillingOrderLifecycle.mockResolvedValue(true);
+
+    const partial = {
+      eventType: 'PARTIAL_CANCELED',
+      data: {
+        paymentKey: 'pk_1',
+        orderId: 'lc_order',
+        status: 'PARTIAL_CANCELED',
+        eventId: 'evt-4',
+      },
+    };
+    const res = await signedRequest(JSON.stringify(partial));
+
+    expect(res.status).toBe(200);
+    expect(db.setBillingOrderLifecycle).toHaveBeenCalledWith(
+      'lc_order',
+      'canceled',
+      'PARTIAL_CANCELED',
+    );
+    expect(mockRefundCredits).not.toHaveBeenCalled();
+  });
+
   it('records a cancellation lifecycle without re-granting', async () => {
     db.claimBillingEvent.mockResolvedValue(true);
     db.findBillingOrderByOrderId.mockResolvedValue({
@@ -128,6 +188,7 @@ describe('POST /api/billing/webhook', () => {
       status: 'credited',
     });
     db.setBillingOrderLifecycle.mockResolvedValue(true);
+    mockRefundCredits.mockResolvedValue({ ok: true, status: 'recovered', recovered: 900000 });
 
     const canceled = {
       eventType: 'CANCELED_PAYMENT',

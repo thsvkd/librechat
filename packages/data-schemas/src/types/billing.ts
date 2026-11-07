@@ -24,6 +24,11 @@ export interface IBillingOrder extends Document {
   creditedTxId?: Types.ObjectId | null;
   failureCode?: string;
   lastEventType?: string;
+  /** Sum of `canceledAmount` across the cancel calls credited against this order, maintained by
+   *  `addBillingOrderCanceledAmount`. Drives how many credits a cancel must recover. */
+  canceledAmountKrw?: number;
+  /** Ledger transaction carrying the last credit recovery; doubles as the recover-once fence. */
+  recoveredTxId?: Types.ObjectId | null;
   tenantId?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -68,6 +73,7 @@ export type BillingOrderRecord = Omit<IBillingOrder, keyof Document> & {
   _id: { toString(): string };
   userId: { toString(): string };
   creditedTxId?: { toString(): string } | null;
+  recoveredTxId?: { toString(): string } | null;
 };
 
 export type BillingOrderCreateData = {

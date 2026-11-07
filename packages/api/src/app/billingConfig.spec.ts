@@ -6,7 +6,12 @@ const plans = [
   { planId: 'premium_monthly', kind: 'subscription' as const, amountKrw: 9900, credits: 2000000 },
 ];
 
-const configured: AppConfig = { config: {}, billing: { enabled: true, plans } };
+const configured = {
+  config: {},
+  fileStrategy: 'local' as const,
+  imageOutputType: 'base64' as const,
+  billing: { enabled: true, plans },
+} as unknown as AppConfig;
 
 describe('getBillingStartupConfig', () => {
   const original = { ...process.env };
@@ -39,10 +44,16 @@ describe('getBillingStartupConfig', () => {
     process.env.TOSS_SECRET_KEY = 'sk_test_secret';
 
     expect(
-      getBillingStartupConfig({ config: {}, billing: { enabled: false, plans } }),
+      getBillingStartupConfig({
+        config: {},
+        billing: { enabled: false, plans },
+      } as unknown as AppConfig),
     ).toBeUndefined();
     expect(
-      getBillingStartupConfig({ config: {}, billing: { enabled: true, plans: [] } }),
+      getBillingStartupConfig({
+        config: {},
+        billing: { enabled: true, plans: [] },
+      } as unknown as AppConfig),
     ).toBeUndefined();
     expect(getBillingStartupConfig(undefined)).toBeUndefined();
   });
@@ -51,10 +62,10 @@ describe('getBillingStartupConfig', () => {
     process.env.TOSS_CLIENT_KEY = 'ck_test_public';
     process.env.TOSS_SECRET_KEY = 'sk_test_secret';
 
-    const partial: AppConfig = {
+    const partial = {
       config: {},
       billing: { enabled: true, plans: [{ planId: 'broken' }, ...plans] as never },
-    };
+    } as unknown as AppConfig;
     expect(getBillingStartupConfig(partial)?.plans).toEqual(plans);
   });
 });

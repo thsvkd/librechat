@@ -60,11 +60,42 @@ router.post('/webhook', async (req, res) => {
     }
 
     if (status === 'CANCELED' || event.eventType === 'CANCELED_PAYMENT') {
-      /* Cancellation: record the lifecycle. Credit recovery for a credited order is Phase B
-         refund work; until it ships this is logged, never silent. */
+      /* Cancellation detected (from the admin console or a client-initiated cancel that already
+         called Toss): move the lifecycle and claw back the unused credits. The recovery is fenced
+         by recoveredTxId, so redelivered cancel events replay harmlessly. A provider failure here
+         throws to the 500 path below, which releases the claim so the redelivery retries.
+         `PARTIAL_CANCELED` alone carries no amount, so it is not recoverable here; Toss follows
+         it with a `PAYMENT_STATUS_CHANGED` snapshot carrying `canceledAmount`, which takes the
+         proportional branch below. */
       await db.setBillingOrderLifecycle(event.data.orderId, 'canceled', event.eventType);
-      logger.warn(
-        `[billing/webhook] Cancellation recorded for order ${event.data.orderId}; credit recovery pending Phase B`,
+      const { refundCredits } = require('../services/billingConfirmService');
+      const outcome = await refundCredits({
+        orderId: event.data.orderId,
+        cancelReason: 'webhook_cancellation',
+      });
+      logger.info(
+        `[billing/webhook] Cancel handled for order ${event.data.orderId}: ${outcome.ok ? outcome.status : outcome.code}`,
+      );
+      return res.status(200).json({ received: true });
+    }
+
+    if (event.eventType === 'PARTIAL_CANCELED') {
+      /* No amount on this event type; record it and let the following status snapshot recover. */
+      await db.setBillingOrderLifecycle(event.data.orderId, 'canceled', event.eventType);
+      return res.status(200).json({ received: true });
+    }
+
+    if (typeof event.data.canceledAmount === 'number' && event.data.canceledAmount > 0) {
+      /* A PAYMENT_STATUS_CHANGED snapshot carrying a cancellation delta (the partial-cancel path):
+         recover the credits covering exactly this amount, fenced per order. */
+      const { refundCredits } = require('../services/billingConfirmService');
+      const outcome = await refundCredits({
+        orderId: event.data.orderId,
+        cancelAmountKrw: event.data.canceledAmount,
+        cancelReason: 'webhook_partial_cancel',
+      });
+      logger.info(
+        `[billing/webhook] Partial cancel handled for order ${event.data.orderId}: ${outcome.ok ? outcome.status : outcome.code}`,
       );
       return res.status(200).json({ received: true });
     }
