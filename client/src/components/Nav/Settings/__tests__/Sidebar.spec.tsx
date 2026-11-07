@@ -7,6 +7,7 @@ import Sidebar from '../Sidebar';
 
 const ctx: SettingsContextValue = {
   balanceEnabled: false,
+  billingEnabled: false,
   hasAnyPersonalizationFeature: false,
   hasMemoryOptOut: false,
   hasStatefulCodeSessions: false,

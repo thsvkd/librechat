@@ -1,0 +1,80 @@
+import type { Document, Types } from 'mongoose';
+
+export const BILLING_ORDER_STATUSES = [
+  'pending',
+  'confirmed',
+  'credited',
+  'failed',
+  'canceled',
+] as const;
+export type BillingOrderStatus = (typeof BILLING_ORDER_STATUSES)[number];
+export const BILLING_ORDER_KINDS = ['subscription', 'topup'] as const;
+export type BillingOrderKind = (typeof BILLING_ORDER_KINDS)[number];
+
+/** A payment order in MongoDB; storage-facing. Method contracts return `BillingOrderRecord`. */
+export interface IBillingOrder extends Document {
+  userId: Types.ObjectId;
+  orderId: string;
+  kind: BillingOrderKind;
+  planId?: string;
+  amountKrw: number;
+  credits: number;
+  status: BillingOrderStatus;
+  paymentKey?: string;
+  creditedTxId?: Types.ObjectId | null;
+  failureCode?: string;
+  lastEventType?: string;
+  tenantId?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface IBillingEvent extends Document {
+  orderId: string;
+  paymentKey?: string;
+  eventId?: string;
+  eventType: string;
+  status: 'succeeded' | 'failed';
+  processed: boolean;
+  raw?: Record<string, unknown>;
+  tenantId?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export const BILLING_EVENT_STATUSES = ['succeeded', 'failed'] as const;
+export type BillingEventStatus = (typeof BILLING_EVENT_STATUSES)[number];
+
+export const BILLING_SUB_STATUSES = ['active', 'canceled', 'expired'] as const;
+export type BillingSubscriptionStatus = (typeof BILLING_SUB_STATUSES)[number];
+
+export interface IBillingSubscription extends Document {
+  userId: Types.ObjectId;
+  customerKey: string;
+  planId: string;
+  status: BillingSubscriptionStatus;
+  billingAuthId?: string;
+  billingKey?: string;
+  nextChargeAt?: Date;
+  lastChargedAt?: Date;
+  cancelAtPeriodEnd: boolean;
+  tenantId?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** A stored order as plain data with a storage-neutral id (the shape methods return). */
+export type BillingOrderRecord = Omit<IBillingOrder, keyof Document> & {
+  _id: { toString(): string };
+  userId: { toString(): string };
+  creditedTxId?: { toString(): string } | null;
+};
+
+export type BillingOrderCreateData = {
+  userId: Types.ObjectId | string;
+  orderId: string;
+  kind: BillingOrderKind;
+  planId?: string;
+  amountKrw: number;
+  credits: number;
+};

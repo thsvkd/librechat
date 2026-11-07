@@ -3453,6 +3453,20 @@ export type TReplyNotificationsConfig = TInterfaceConfig['replyNotifications'];
 export type TBalanceConfig = z.infer<typeof balanceSchema>;
 export type TTransactionsConfig = z.infer<typeof transactionsSchema>;
 
+/** A purchasable plan as the server prices it; amounts are authoritative, clients render only. */
+export type TBillingPlan = {
+  planId: string;
+  kind: 'topup' | 'subscription';
+  amountKrw: number;
+  credits: number;
+};
+
+/** What the client needs to open a Toss payment window: the publishable key and nothing else. */
+export type TBillingStartupConfig = {
+  clientKey: string;
+  plans: TBillingPlan[];
+};
+
 export const turnstileOptionsSchema = z
   .object({
     language: z.string().default('auto'),
@@ -3655,6 +3669,9 @@ export type TStartupConfig = {
   interface?: TInterfaceConfig;
   turnstile?: TTurnstileConfig;
   balance?: TBalanceConfig;
+  /** Present when the server has billing configured (`TOSS_SECRET_KEY` + a client key), so the
+   *  top-up entry appears only where payment actually works. */
+  billing?: TBillingStartupConfig;
   transactions?: TTransactionsConfig;
   discordLoginEnabled: boolean;
   facebookLoginEnabled: boolean;
@@ -3684,6 +3701,9 @@ export type TStartupConfig = {
   serverDomain: string;
   emailLoginEnabled: boolean;
   registrationEnabled: boolean;
+  /** False once `registration.maxRegistrations` is reached, so the sign-up entry hides itself
+   *  before a user can fill the form. */
+  registrationOpen?: boolean;
   socialLoginEnabled: boolean;
   passwordResetEnabled: boolean;
   twoFactorAuthenticationRequired?: boolean;
@@ -3988,6 +4008,37 @@ export const balanceSchema = z
 export const transactionsSchema = z.object({
   enabled: z.boolean().optional().default(true),
 });
+
+/** A purchasable plan. Amounts live here so the operator sets prices in `librechat.yaml`; the
+ *  server fixes them onto each order and the client never supplies an amount. */
+export const billingPlanSchema = z.object({
+  planId: z.string().min(1).max(64),
+  kind: z.enum(['topup', 'subscription']),
+  amountKrw: z.number().int().positive(),
+  credits: z.number().int().positive(),
+  /** Subscription billing period in days; ignored for one-off top-ups. */
+  periodDays: z.number().int().min(1).max(366).optional(),
+});
+
+export const billingSchema = z
+  .object({
+    enabled: z.boolean().optional().default(false),
+    plans: z.array(billingPlanSchema).default([]),
+  })
+  /** Duplicate plan ids would make order pricing ambiguous; refuse the config at load time. */
+  .superRefine((billing, ctx) => {
+    const seen = new Set<string>();
+    for (const [index, plan] of billing.plans.entries()) {
+      if (seen.has(plan.planId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['plans', index, 'planId'],
+          message: `Duplicate billing plan id: ${plan.planId}`,
+        });
+      }
+      seen.add(plan.planId);
+    }
+  });
 
 export const DEFAULT_MEMORY_MAX_INPUT_TOKENS = 12000;
 
@@ -4600,6 +4651,9 @@ export const configSchema = z.object({
     .object({
       socialLogins: z.array(z.string()).optional(),
       allowedDomains: z.array(z.string()).optional(),
+      /** Hard cap on total registered accounts. When set and reached, registration is refused
+       *  with `registration_full` even for a valid invite. Unset keeps today's uncapped behavior. */
+      maxRegistrations: z.number().int().positive().optional(),
       /** Milliseconds a started social login may take to reach its callback; defaults to `DEFAULT_OAUTH_STATE_TTL_MS`. */
       oauthStateTtlMs: z.number().int().min(60_000).max(3_600_000).optional(),
       /** OpenID discovery retries; an unset field falls back to its `OPENID_DISCOVERY_RETRY_*` env var, then the schema default. */
@@ -4626,6 +4680,7 @@ export const configSchema = z.object({
     .default({}),
   balance: balanceSchema.optional(),
   transactions: transactionsSchema.optional(),
+  billing: billingSchema.optional(),
   speech: z
     .object({
       tts: ttsSchema.optional(),

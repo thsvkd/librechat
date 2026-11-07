@@ -101,6 +101,7 @@ router.post(
   middleware.checkBan,
   middleware.checkInviteUser,
   middleware.validateRegistration,
+  middleware.checkRegistrationCap,
   registrationController,
 );
 router.post(
