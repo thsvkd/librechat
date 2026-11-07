@@ -148,8 +148,13 @@ sequenceDiagram
 - 금액 검증: confirm 호출 시 successUrl 쿼리가 아니라 **주문에 저장한 amountKrw** 사용(문서 Critical 2.2).
 - webhook 라우트: 전역 `express.json`보다 앞에 `express.raw({type:'application/json'})`로 마운트 (`api/server/index.js:374`보다 선행 registration 필요 — `excludeRumBodyParser` 패턴 참고). 서명 미검증 본문은 로그에도 남기지 않음.
 
-### 4.2 취소/환불
+### 4.2 취소/환불 — **구현 완료**
 `CANCELED_PAYMENT`(전액) / `PARTIAL_CANCELED` webhook → 주문 재조회로 취소 금액 확정 → 회수할 크레딧 = min(취소금액에 대응하는 미사용 크레딧, 현재잔액). 잔액이 이미 쓰였으면 잔액을 0까지 회수하고 음수에는 하지 않는다(기존 `Math.max(0,…)` 관례). 회수도 Transactions에 `context:'paymentRefund'` 기록.
+
+구현: `packages/api/src/billing/refund.ts` (`createRefundCredits`, `unusedCreditsForCancel`).
+- Toss `POST /v1/payments/{paymentKey}/cancel` (Cancel-Reason 헤더, 결정적 Idempotency-Key) → 응답의 `canceledAmount`를 주문 행에 누적(`addBillingOrderCanceledAmount`, 가격 상한 클램프, 전액 취소 시 `canceled`로 상태 전이).
+- 회수는 지급 fence와 별개의 **회수 fence**(`recoveredTxId: null → id` 원자 전이, `claimBillingOrderRecovery`)로 1회만 실행. 부분 취소는 누적된 취소액이 새로 커버하는 지분만큼만 회수(정수 내림 = 보수적).
+- webhook: `CANCELED_PAYMENT`/status `CANCELED` → 전액 회수, `PAYMENT_STATUS_CHANGED` + `canceledAmount` 스냅샷 → 부분 회수, `PARTIAL_CANCELED`(금액 없음) → 라이프사이클만 기록 후 후속 스냅샷에 위임. 처리 실패 시 claim 해제 후 500으로 재전달 재시도.
 
 ### 4.3 구독 (Phase C — Toss auto-billing SDK 방식)
 1. `requestBillingAuth({method:'CARD'})` → successUrl의 `customerKey`,`authKey`

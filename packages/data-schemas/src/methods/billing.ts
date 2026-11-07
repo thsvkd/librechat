@@ -22,6 +22,7 @@ function toRecord(doc: IBillingOrder | null): BillingOrderRecord | null {
     _id: doc._id?.toString() as BillingOrderRecord['_id'],
     userId: doc.userId?.toString() as unknown as BillingOrderRecord['userId'],
     creditedTxId: doc.creditedTxId?.toString() as unknown as BillingOrderRecord['creditedTxId'],
+    recoveredTxId: doc.recoveredTxId?.toString() as unknown as BillingOrderRecord['recoveredTxId'],
   };
 }
 
@@ -49,6 +50,21 @@ export interface BillingMethods {
     status: 'failed' | 'canceled',
     eventType: string,
   ) => Promise<boolean>;
+  /**
+   * Accumulates the KRW a cancel covered, capped at the order price, and moves a credited row to
+   * `canceled` only once the whole amount is covered. Partial cancels keep the row `credited`:
+   * it still carries value that was paid for. Returns the fresh row (or null when unknown).
+   */
+  addBillingOrderCanceledAmount: (
+    orderId: string,
+    amount: number,
+  ) => Promise<BillingOrderRecord | null>;
+  /**
+   * The exactly-once recovery fence, mirroring `markBillingOrderCredited`: atomically claims
+   * `recoveredTxId` only while it is still null, on a row that was actually credited. True for
+   * the single winning caller; repeated or concurrent cancels see false and skip the clawback.
+   */
+  claimBillingOrderRecovery: (orderId: string, recoveredTxId: string) => Promise<boolean>;
   /** Claims a webhook eventId; false when the event was already seen (duplicate delivery). */
   claimBillingEvent: (event: {
     orderId: string;
@@ -129,6 +145,8 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
   }
 
   async function markBillingOrderCredited(orderId: string, creditedTxId: string): Promise<boolean> {
+    /* `orderId` is the merchant id; the wiring passes it through, so fence on it. Mongoose casts
+       the string token to the ObjectId column on set. */
     const doc = await mongoose.models.BillingOrder.findOneAndUpdate(
       { orderId, status: 'confirmed', creditedTxId: null },
       { $set: { status: 'credited', creditedTxId } },
@@ -169,6 +187,46 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
       { $set: { status } },
     );
     return true;
+  }
+
+  async function addBillingOrderCanceledAmount(
+    orderId: string,
+    amount: number,
+  ): Promise<BillingOrderRecord | null> {
+    const Order = mongoose.models.BillingOrder as import('mongoose').Model<IBillingOrder>;
+    const row = await Order.findOne({ orderId }).lean<IBillingOrder>();
+    if (!row) {
+      return null;
+    }
+    const canceled = Math.min(row.amountKrw, (row.canceledAmountKrw ?? 0) + Math.max(0, amount));
+    /* A credited order flips to `canceled` only when the cancel covers the full price; a partial
+       cancel leaves it credited because the user still holds value they paid for. */
+    const fullyCanceled = canceled >= row.amountKrw;
+    const doc = await Order.findOneAndUpdate(
+      { orderId },
+      {
+        $set: {
+          canceledAmountKrw: canceled,
+          ...(fullyCanceled ? { status: 'canceled' as const } : {}),
+        },
+      },
+      { new: true, setDefaultsOnInsert: true },
+    ).lean<IBillingOrder>();
+    return toRecord(doc ?? null);
+  }
+
+  async function claimBillingOrderRecovery(
+    orderId: string,
+    recoveredTxId: string,
+  ): Promise<boolean> {
+    /* The fence token arrives as a string id (a UUID from the refund flow); the column is an
+       ObjectId, so cast it here rather than widening the storage type. */
+    const doc = await mongoose.models.BillingOrder.findOneAndUpdate(
+      { orderId, status: 'credited', recoveredTxId: null },
+      { $set: { recoveredTxId: new mongoose.Types.ObjectId(recoveredTxId) } },
+      { new: true },
+    ).lean<IBillingOrder>();
+    return doc != null;
   }
 
   async function claimBillingEvent(event: {
@@ -235,6 +293,8 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
     markBillingOrderCredited,
     markBillingOrderFailed,
     setBillingOrderLifecycle,
+    addBillingOrderCanceledAmount,
+    claimBillingOrderRecovery,
     claimBillingEvent,
     findBillingOrdersForErasure,
     deleteBillingOrders,

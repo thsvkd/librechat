@@ -110,4 +110,70 @@ describe('createTossClient', () => {
       client.confirmPayment({ paymentKey: 'pk', orderId: 'o', amount: 1 }),
     ).resolves.toEqual({ ok: false, code: 'malformed_response' });
   });
+
+  it('cancels with the reason header, a body amount and a deterministic idempotency key', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(
+      jsonResponse({
+        status: 'CANCELED',
+        amount: 5000,
+        canceledAmount: 5000,
+        cancelableAmount: 0,
+      }),
+    );
+    const client = createTossClient({ secretKey, fetchImpl: fetchImpl as never });
+
+    const result = await client.cancelPayment({
+      paymentKey: 'pk_1',
+      cancelReason: 'webhook_cancellation',
+    });
+
+    expect(result).toEqual({ ok: true, status: 'CANCELED', canceledAmount: 5000 });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://api.tosspayments.com/v1/payments/pk_1/cancel');
+    expect(init.headers['Cancel-Reason']).toBe('webhook_cancellation');
+    expect(JSON.parse(init.body)).toEqual({});
+
+    await client.cancelPayment({ paymentKey: 'pk_1', cancelReason: 'webhook_cancellation' });
+    const keys = fetchImpl.mock.calls.map(([, i]) => i.headers['Idempotency-Key']);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it('sends a partial cancelAmount and derives the delta without canceledAmount', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({ status: 'PARTIAL_CANCELED', amount: 5000, cancelableAmount: 4000 }),
+      );
+    const client = createTossClient({ secretKey, fetchImpl: fetchImpl as never });
+
+    await expect(
+      client.cancelPayment({
+        paymentKey: 'pk_1',
+        cancelReason: 'webhook_partial_cancel',
+        cancelAmount: 1000,
+      }),
+    ).resolves.toEqual({ ok: true, status: 'PARTIAL_CANCELED', canceledAmount: 1000 });
+    const [, init] = fetchImpl.mock.calls[0];
+    expect(JSON.parse(init.body)).toEqual({ cancelAmount: 1000 });
+  });
+
+  it('maps a cancel refusal to rejected and a missing amount field to malformed', async () => {
+    const refused = createTossClient({
+      secretKey,
+      fetchImpl: jest.fn().mockResolvedValue(jsonResponse({ message: '환불 불가' }, 400)) as never,
+    });
+    await expect(refused.cancelPayment({ paymentKey: 'pk', cancelReason: 'r' })).resolves.toEqual({
+      ok: false,
+      code: 'rejected',
+      status: 400,
+    });
+
+    const malformed = createTossClient({
+      secretKey,
+      fetchImpl: jest.fn().mockResolvedValue(jsonResponse({ status: 'CANCELED' })) as never,
+    });
+    await expect(malformed.cancelPayment({ paymentKey: 'pk', cancelReason: 'r' })).resolves.toEqual(
+      { ok: false, code: 'malformed_response' },
+    );
+  });
 });

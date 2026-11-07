@@ -26,6 +26,7 @@ function makeDeps(overrides?: { toss?: Partial<TossClient>; order?: TestOrder | 
   const toss: TossClient = {
     confirmPayment: jest.fn().mockResolvedValue({ ok: true, status: 'DONE', paymentKey: 'pk_1' }),
     getPayment: jest.fn(),
+    cancelPayment: jest.fn(),
     ...overrides?.toss,
   };
   const findOrderByOrderId = jest
