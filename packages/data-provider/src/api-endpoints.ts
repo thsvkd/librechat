@@ -280,6 +280,8 @@ export const models = () => `${BASE_URL}/api/models`;
 
 export const login = () => `${BASE_URL}/api/auth/login`;
 
+export const accessLogin = () => `${BASE_URL}/api/auth/access`;
+
 export const logout = () => `${BASE_URL}/api/auth/logout`;
 
 export const register = () => `${BASE_URL}/api/auth/register`;

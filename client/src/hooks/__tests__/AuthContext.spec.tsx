@@ -30,6 +30,7 @@ import {
   resetChatFilterSessionAtom,
 } from '~/components/Conversations/chatFilters';
 import { AuthContextProvider, useAuthContext } from '../AuthContext';
+import { accessLoginSettledAtom } from '~/components/Auth/access';
 
 const mockNavigate = jest.fn();
 jest.mock('react-router-dom', () => ({
@@ -59,6 +60,7 @@ const mockEndPullRequestSession = jest.fn();
 const mockRefreshMutate = jest.fn();
 const mockLoginMutate = jest.fn();
 const mockLogoutMutate = jest.fn();
+const mockAccessLoginMutate = jest.fn();
 let capturedAuthContext: ReturnType<typeof useAuthContext> | undefined;
 
 jest.mock('~/data-provider', () => ({
@@ -81,6 +83,7 @@ jest.mock('~/data-provider', () => ({
     },
   ),
   useRefreshTokenMutation: jest.fn(() => ({ mutate: mockRefreshMutate })),
+  useAccessLoginMutation: jest.fn(() => ({ mutate: mockAccessLoginMutate })),
   useGetUserQuery: jest.fn(() => ({
     data: undefined,
     isError: false,
@@ -1357,5 +1360,63 @@ describe('AuthContextProvider: browser setup destination', () => {
     act(() => options.onSuccess({ twoFASetupRequired: true, tempToken: 'enrollment' }));
     expect(sessionStorage.getItem(SESSION_KEY)).toBe(destination);
     expect(mockNavigate).toHaveBeenLastCalledWith('/login/2fa/setup', { replace: true });
+  });
+});
+
+describe('AuthContextProvider Access sign-in', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    sessionStorage.clear();
+    getDefaultStore().set(accessLoginSettledAtom, false);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    sessionStorage.clear();
+    window.history.replaceState({}, '', '/');
+  });
+
+  type AccessCallbacks = { onSuccess: (data: unknown) => void; onError: () => void };
+  const lastAccessCallbacks = () =>
+    mockAccessLoginMutate.mock.calls[
+      mockAccessLoginMutate.mock.calls.length - 1
+    ][1] as AccessCallbacks;
+
+  it('continues to the redirect_to destination exactly as a password sign-in does', () => {
+    window.history.replaceState({}, '', '/login?redirect_to=%2Fc%2Fdeep-link');
+    const { getByTestId } = renderProvider();
+    const onFailure = jest.fn();
+
+    act(() => capturedAuthContext?.accessLogin(onFailure));
+    act(() => lastAccessCallbacks().onSuccess({ token: 'app-token', user: { id: 'owner' } }));
+    act(() => jest.advanceTimersByTime(100));
+
+    expect(getByTestId('consumer')).toHaveAttribute('data-authenticated', 'true');
+    expect(mockNavigate).toHaveBeenLastCalledWith('/c/deep-link', { replace: true });
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it('hands a refusal back to the login page without navigating', () => {
+    window.history.replaceState({}, '', '/login');
+    const { getByTestId } = renderProvider();
+    const onFailure = jest.fn();
+
+    act(() => capturedAuthContext?.accessLogin(onFailure));
+    act(() => lastAccessCallbacks().onError());
+    act(() => jest.advanceTimersByTime(100));
+
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(getByTestId('consumer')).toHaveAttribute('data-authenticated', 'false');
+  });
+
+  it('stops automatic Access sign-in for the rest of the page session on logout', () => {
+    renderProvider();
+
+    act(() => capturedAuthContext?.logout());
+
+    expect(getDefaultStore().get(accessLoginSettledAtom)).toBe(true);
+    expect(mockLogoutMutate).toHaveBeenCalledTimes(1);
   });
 });

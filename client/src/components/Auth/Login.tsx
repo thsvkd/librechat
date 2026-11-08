@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { OpenIDIcon, useToastContext } from '@librechat/client';
+import { useAtom } from 'jotai';
 import { ErrorTypes, registerPage } from 'librechat-data-provider';
+import { Spinner, OpenIDIcon, useToastContext } from '@librechat/client';
 import { useOutletContext, useSearchParams, useLocation } from 'react-router-dom';
 import type { TLoginLayoutContext } from '~/common';
 import type { TranslationKeys } from '~/hooks';
@@ -8,6 +9,7 @@ import { getLoginError, persistRedirectToSession } from '~/utils';
 import { ErrorMessage } from '~/components/Auth/ErrorMessage';
 import SocialButton from '~/components/Auth/SocialButton';
 import { useAuthContext } from '~/hooks/AuthContext';
+import { accessLoginSettledAtom } from './access';
 import { useLocalize } from '~/hooks';
 import LoginForm from './LoginForm';
 
@@ -25,7 +27,7 @@ const oauthErrorKeys: Record<string, TranslationKeys> = {
 function Login() {
   const localize = useLocalize();
   const { showToast } = useToastContext();
-  const { error, setError, login } = useAuthContext();
+  const { error, setError, login, accessLogin } = useAuthContext();
   const { startupConfig } = useOutletContext<TLoginLayoutContext>();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -33,6 +35,20 @@ function Login() {
   const disableAutoRedirect = searchParams.get('redirect') === 'false';
 
   const [isAutoRedirectDisabled, setIsAutoRedirectDisabled] = useState(disableAutoRedirect);
+  const [accessLoginSettled, setAccessLoginSettled] = useAtom(accessLoginSettledAtom);
+  const [isAccessLoginPending, setIsAccessLoginPending] = useState(false);
+  /** One automatic attempt per page session; a refusal falls through to the usual sign-in. */
+  const shouldTryAccessLogin =
+    startupConfig?.accessLoginEnabled === true && !accessLoginSettled && !isAutoRedirectDisabled;
+
+  useEffect(() => {
+    if (!shouldTryAccessLogin) {
+      return;
+    }
+    setAccessLoginSettled(true);
+    setIsAccessLoginPending(true);
+    accessLogin(() => setIsAccessLoginPending(false));
+  }, [shouldTryAccessLogin, setAccessLoginSettled, accessLogin]);
 
   useEffect(() => {
     const redirectTo = searchParams.get('redirect_to');
@@ -75,7 +91,9 @@ function Login() {
     startupConfig?.openidLoginEnabled &&
     startupConfig?.openidAutoRedirect &&
     startupConfig?.serverDomain &&
-    !isAutoRedirectDisabled;
+    !isAutoRedirectDisabled &&
+    !shouldTryAccessLogin &&
+    !isAccessLoginPending;
 
   useEffect(() => {
     if (shouldAutoRedirect) {
@@ -83,6 +101,19 @@ function Login() {
       window.location.href = `${startupConfig.serverDomain}/oauth/openid`;
     }
   }, [shouldAutoRedirect, startupConfig]);
+
+  if (shouldTryAccessLogin || isAccessLoginPending) {
+    return (
+      <div
+        className="flex justify-center p-4"
+        role="status"
+        aria-busy="true"
+        aria-label={localize('com_ui_loading')}
+      >
+        <Spinner />
+      </div>
+    );
+  }
 
   if (shouldAutoRedirect) {
     return (

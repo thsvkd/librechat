@@ -433,6 +433,8 @@ export type TAuthContext = {
   isAuthReady: boolean;
   error: string | undefined;
   login: (data: t.TLoginUser) => void;
+  /** Signs in from the Cloudflare Access assertion; `onFailure` runs when that is refused. */
+  accessLogin: (onFailure: () => void) => void;
   logout: (redirect?: string) => void;
   completeAuthentication: (token: string, user: t.TUser) => void;
   setError: React.Dispatch<React.SetStateAction<string | undefined>>;

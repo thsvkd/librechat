@@ -41,6 +41,7 @@ import {
   useGetUserQuery,
   endPullRequestSession,
   useLoginUserMutation,
+  useAccessLoginMutation,
   setPullRequestSessionOwner,
   useLogoutUserMutation,
   useRefreshTokenMutation,
@@ -48,6 +49,7 @@ import {
 import { resetChatFilterSessionAtom } from '~/components/Conversations/chatFilters';
 import { TAuthConfig, TUserContext, TAuthContext, TResError } from '~/common';
 import { resetFacetsAtom } from '~/components/Conversations/facets';
+import { accessLoginSettledAtom } from '~/components/Auth/access';
 import useTimeout from './useTimeout';
 import store from '~/store';
 
@@ -246,9 +248,28 @@ const AuthContextProvider = ({
     },
   });
   const refreshToken = useRefreshTokenMutation();
+  const { mutate: accessLoginMutate } = useAccessLoginMutation();
+
+  const accessLogin = useCallback(
+    (onFailure: () => void) => {
+      accessLoginMutate(undefined, {
+        onSuccess: ({ token, user }: t.TLoginResponse) => {
+          clearTwoFactorSetupToken();
+          setError(undefined);
+          const redirect =
+            getPostLoginRedirect(new URLSearchParams(window.location.search)) ?? '/c/new';
+          setUserContext({ token, isAuthenticated: true, user, redirect });
+        },
+        onError: onFailure,
+      });
+    },
+    [accessLoginMutate, setUserContext],
+  );
 
   const logout = useCallback(
     (redirect?: string) => {
+      /** The edge still attaches a valid Access assertion; do not sign straight back in. */
+      getDefaultStore().set(accessLoginSettledAtom, true);
       clearPostLoginRedirect();
       clearTwoFactorSetupToken();
       if (redirect) {
@@ -469,6 +490,7 @@ const AuthContextProvider = ({
       token,
       error,
       login,
+      accessLogin,
       logout,
       completeAuthentication,
       setError,
@@ -493,6 +515,7 @@ const AuthContextProvider = ({
       userRoleName,
       customRole,
       login,
+      accessLogin,
       logout,
       completeAuthentication,
     ],
