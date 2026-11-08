@@ -5,11 +5,11 @@ import { Spinner, OpenIDIcon, useToastContext } from '@librechat/client';
 import { useOutletContext, useSearchParams, useLocation } from 'react-router-dom';
 import type { TLoginLayoutContext } from '~/common';
 import type { TranslationKeys } from '~/hooks';
+import { accessLoginSettledAtom, wasAccessLoggedOut } from './access';
 import { getLoginError, persistRedirectToSession } from '~/utils';
 import { ErrorMessage } from '~/components/Auth/ErrorMessage';
 import SocialButton from '~/components/Auth/SocialButton';
 import { useAuthContext } from '~/hooks/AuthContext';
-import { accessLoginSettledAtom } from './access';
 import { useLocalize } from '~/hooks';
 import LoginForm from './LoginForm';
 
@@ -37,9 +37,14 @@ function Login() {
   const [isAutoRedirectDisabled, setIsAutoRedirectDisabled] = useState(disableAutoRedirect);
   const [accessLoginSettled, setAccessLoginSettled] = useAtom(accessLoginSettledAtom);
   const [isAccessLoginPending, setIsAccessLoginPending] = useState(false);
+  /** An explicit logout earlier in this tab, read once: it outlives a full page load. */
+  const [loggedOutInTab] = useState(wasAccessLoggedOut);
   /** One automatic attempt per page session; a refusal falls through to the usual sign-in. */
   const shouldTryAccessLogin =
-    startupConfig?.accessLoginEnabled === true && !accessLoginSettled && !isAutoRedirectDisabled;
+    startupConfig?.accessLoginEnabled === true &&
+    !accessLoginSettled &&
+    !loggedOutInTab &&
+    !isAutoRedirectDisabled;
 
   useEffect(() => {
     if (!shouldTryAccessLogin) {

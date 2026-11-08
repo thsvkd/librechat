@@ -6,7 +6,7 @@ import { getDefaultStore } from 'jotai';
 import { MemoryRouter } from 'react-router-dom';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import type { TStartupConfig } from 'librechat-data-provider';
-import { accessLoginSettledAtom } from '../access';
+import { markAccessLoggedOut, accessLoginSettledAtom } from '../access';
 import Login from '../Login';
 
 let mockConfig: Partial<TStartupConfig>;
@@ -47,6 +47,8 @@ const renderLogin = (entry = '/login') =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.restoreAllMocks();
+  sessionStorage.clear();
   getDefaultStore().set(accessLoginSettledAtom, false);
   window.history.replaceState({}, '', '/login');
   mockConfig = { serverDomain: 'http://localhost:3080', emailLoginEnabled: true };
@@ -109,4 +111,53 @@ it('does nothing new when the server does not offer Access sign-in', () => {
 
   expect(mockAccessLogin).not.toHaveBeenCalled();
   expect(screen.getByRole('form', { name: 'password sign-in' })).toBeInTheDocument();
+});
+
+it('does not sign straight back in on a new page load after an explicit logout', () => {
+  mockConfig = { ...mockConfig, accessLoginEnabled: true };
+  markAccessLoggedOut();
+  /** A full page load starts with fresh memory: only the tab's storage remembers the logout. */
+  getDefaultStore().set(accessLoginSettledAtom, false);
+  const { unmount } = renderLogin();
+  unmount();
+  renderLogin();
+
+  expect(mockAccessLogin).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('form', { name: 'password sign-in' }).length).toBeGreaterThan(0);
+});
+
+describe('with session storage unavailable', () => {
+  /** Blocked site data: touching `sessionStorage` at all throws. */
+  const original = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+  beforeEach(() => {
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      get: () => {
+        throw new Error('blocked');
+      },
+    });
+  });
+  afterEach(() => {
+    if (original) {
+      Object.defineProperty(window, 'sessionStorage', original);
+    } else {
+      Reflect.deleteProperty(window, 'sessionStorage');
+    }
+  });
+
+  it('still tries once and renders', async () => {
+    mockConfig = { ...mockConfig, accessLoginEnabled: true };
+    renderLogin();
+    await waitFor(() => expect(mockAccessLogin).toHaveBeenCalledTimes(1));
+  });
+
+  it('falls back to the in-memory logout flag', () => {
+    mockConfig = { ...mockConfig, accessLoginEnabled: true };
+    markAccessLoggedOut();
+    getDefaultStore().set(accessLoginSettledAtom, true);
+    renderLogin();
+
+    expect(mockAccessLogin).not.toHaveBeenCalled();
+    expect(screen.getByRole('form', { name: 'password sign-in' })).toBeInTheDocument();
+  });
 });

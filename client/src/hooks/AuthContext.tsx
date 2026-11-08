@@ -46,10 +46,14 @@ import {
   useLogoutUserMutation,
   useRefreshTokenMutation,
 } from '~/data-provider';
+import {
+  markAccessLoggedOut,
+  clearAccessLoggedOut,
+  accessLoginSettledAtom,
+} from '~/components/Auth/access';
 import { resetChatFilterSessionAtom } from '~/components/Conversations/chatFilters';
 import { TAuthConfig, TUserContext, TAuthContext, TResError } from '~/common';
 import { resetFacetsAtom } from '~/components/Conversations/facets';
-import { accessLoginSettledAtom } from '~/components/Auth/access';
 import useTimeout from './useTimeout';
 import store from '~/store';
 
@@ -142,6 +146,7 @@ const AuthContextProvider = ({
            * cannot write the departing account's payload back in. This is the only place that
            * knows a new session exists to reopen it for. */
           openFileDeletionRetention();
+          clearAccessLoggedOut();
         } else {
           /** Cleanup still queued from a failed delete belongs to the account that uploaded
            * those files, and losing the session passes through here every way it can happen: the
@@ -270,6 +275,7 @@ const AuthContextProvider = ({
     (redirect?: string) => {
       /** The edge still attaches a valid Access assertion; do not sign straight back in. */
       getDefaultStore().set(accessLoginSettledAtom, true);
+      markAccessLoggedOut();
       clearPostLoginRedirect();
       clearTwoFactorSetupToken();
       if (redirect) {
@@ -293,6 +299,7 @@ const AuthContextProvider = ({
       setIsAuthReady(true);
       setQueriesEnabled(true);
       openFileDeletionRetention();
+      clearAccessLoggedOut();
       setTTSCacheOwner(authenticatedUser.id);
       setPullRequestSessionOwner(authenticatedUser.id);
       navigate(redirect, { replace: true });

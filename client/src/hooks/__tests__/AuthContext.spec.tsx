@@ -29,8 +29,8 @@ import {
   chatSortAtom,
   resetChatFilterSessionAtom,
 } from '~/components/Conversations/chatFilters';
+import { wasAccessLoggedOut, accessLoginSettledAtom } from '~/components/Auth/access';
 import { AuthContextProvider, useAuthContext } from '../AuthContext';
-import { accessLoginSettledAtom } from '~/components/Auth/access';
 
 const mockNavigate = jest.fn();
 jest.mock('react-router-dom', () => ({
@@ -1418,5 +1418,42 @@ describe('AuthContextProvider Access sign-in', () => {
 
     expect(getDefaultStore().get(accessLoginSettledAtom)).toBe(true);
     expect(mockLogoutMutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('remembers the logout in the tab across a full page load, until the next sign-in', () => {
+    const first = renderProvider();
+    act(() => capturedAuthContext?.logout());
+    first.unmount();
+    expect(wasAccessLoggedOut()).toBe(true);
+
+    renderProvider();
+    expect(wasAccessLoggedOut()).toBe(true);
+    act(() => capturedAuthContext?.accessLogin(jest.fn()));
+    act(() => lastAccessCallbacks().onSuccess({ token: 'app-token', user: { id: 'owner' } }));
+    act(() => jest.advanceTimersByTime(100));
+
+    expect(wasAccessLoggedOut()).toBe(false);
+  });
+
+  it('logs out normally when session storage throws', () => {
+    renderProvider();
+    const original = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      get: () => {
+        throw new Error('blocked');
+      },
+    });
+    try {
+      expect(() => act(() => capturedAuthContext?.logout())).not.toThrow();
+      expect(getDefaultStore().get(accessLoginSettledAtom)).toBe(true);
+      expect(mockLogoutMutate).toHaveBeenCalledTimes(1);
+    } finally {
+      if (original) {
+        Object.defineProperty(window, 'sessionStorage', original);
+      } else {
+        Reflect.deleteProperty(window, 'sessionStorage');
+      }
+    }
   });
 });
