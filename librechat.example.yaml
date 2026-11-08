@@ -572,8 +572,11 @@ registration:
 # listed in `allowedAddresses` (host:port) to be reachable.
 # systemOne:
 #   enabled: true
-#   baseURL: 'http://127.0.0.1:8742' # root of the service's authenticated front door
-#   apiKey: '${H2O_API_KEY}' # sent as a bearer token; resolved from the environment per request
+#   baseURL: 'http://127.0.0.1:8742' # root of the service's front door; '${H2O_BASE_URL}' also works
+#   # Sent as a bearer token. Use an environment reference: a literal key is printed in the
+#   # startup "Custom config file loaded" log. A reference the environment cannot fill turns
+#   # the page off instead of stopping the server.
+#   apiKey: '${H2O_API_KEY}'
 #   timeoutMs: 30000 # how long one question may take (1000 to 120000)
 #   maxStateChars: 20000 # longest record, in characters, a request may carry
 #   allowedAddresses:
