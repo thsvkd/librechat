@@ -1,9 +1,15 @@
 const express = require('express');
-const { createOrderId, createPlanResolver } = require('@librechat/api');
+const {
+  createOrderId,
+  resolveOrderPlan,
+  createCustomerKey,
+  toSubscriptionView,
+} = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const db = require('~/models');
 const { requireJwtAuth } = require('../middleware/');
 const { confirmPayment } = require('../services/billingConfirmService');
+const { getSubscriptionService } = require('../services/billingSubscriptionService');
 const { getAppConfig } = require('~/server/services/Config');
 
 /** Wiring only: order lifecycle endpoints. The price table, confirm flow and grant fencing live
@@ -31,11 +37,7 @@ router.post('/orders', requireJwtAuth, async (req, res) => {
   }
   const appConfig =
     req.config ?? (await getAppConfig({ role: req.user?.role, userId: req.user?.id }));
-  const resolvePlan = createPlanResolver(
-    appConfig?.billing?.plans,
-    Boolean(appConfig?.billing?.enabled),
-  );
-  const plan = resolvePlan(planId);
+  const plan = resolveOrderPlan(appConfig, planId);
   if (!plan) {
     return res.status(400).json({ code: 'unknown_plan' });
   }
@@ -132,6 +134,110 @@ router.get('/orders', requireJwtAuth, async (req, res) => {
   } catch (error) {
     logger.error('[billing/orders] Failed to list orders', error);
     return res.status(500).json({ code: 'orders_list_failed' });
+  }
+});
+
+/** HTTP status for each typed subscription failure; the body carries only the stable code. */
+const subscriptionFailureStatus = {
+  invalid_request: 400,
+  unknown_plan: 400,
+  customer_key_mismatch: 400,
+  already_subscribed: 409,
+  not_subscribed: 404,
+  billing_auth_rejected: 402,
+  charge_rejected: 402,
+  toss_unavailable: 502,
+};
+
+/** Resolves the caller and the subscription service, or answers 401/404 itself. */
+async function subscriptionContext(req, res) {
+  if (!billingEnabled()) {
+    disabled(req, res);
+    return null;
+  }
+  const userId = req.user?.id ?? req.user?._id?.toString();
+  if (!userId) {
+    res.status(401).json({ code: 'unauthenticated' });
+    return null;
+  }
+  const appConfig =
+    req.config ?? (await getAppConfig({ role: req.user?.role, userId: req.user?.id }));
+  const service = getSubscriptionService(appConfig);
+  if (!service) {
+    res.status(404).json({ code: 'subscriptions_disabled' });
+    return null;
+  }
+  return { userId, service };
+}
+
+/** GET /api/billing/subscription — the caller's subscription (never its billing key) and the
+ *  customerKey the Toss billing-auth window needs. */
+router.get('/subscription', requireJwtAuth, async (req, res) => {
+  try {
+    const context = await subscriptionContext(req, res);
+    if (!context) {
+      return;
+    }
+    const record = await db.findBillingSubscriptionByUser(context.userId);
+    return res.status(200).json({
+      subscription: record ? toSubscriptionView(record) : null,
+      customerKey: createCustomerKey(context.userId),
+    });
+  } catch (error) {
+    logger.error('[billing/subscription] Failed to read subscription', error);
+    return res.status(500).json({ code: 'subscription_read_failed' });
+  }
+});
+
+/** POST /api/billing/subscription {planId, authKey, customerKey} — issues the billing key from the
+ *  Toss billing-auth redirect and charges the first period. */
+router.post('/subscription', requireJwtAuth, async (req, res) => {
+  const { planId, authKey, customerKey } = req.body ?? {};
+  if (
+    typeof planId !== 'string' ||
+    typeof authKey !== 'string' ||
+    typeof customerKey !== 'string'
+  ) {
+    return res.status(400).json({ ok: false, code: 'invalid_request' });
+  }
+  try {
+    const context = await subscriptionContext(req, res);
+    if (!context) {
+      return;
+    }
+    const outcome = await context.service.subscribe({
+      userId: context.userId,
+      planId,
+      authKey,
+      customerKey,
+    });
+    if (outcome.ok) {
+      return res.status(201).json({ subscription: outcome.subscription });
+    }
+    return res
+      .status(subscriptionFailureStatus[outcome.code] ?? 400)
+      .json({ ok: false, code: outcome.code });
+  } catch (error) {
+    logger.error('[billing/subscription] Failed to start subscription', error);
+    return res.status(500).json({ ok: false, code: 'subscription_start_failed' });
+  }
+});
+
+/** DELETE /api/billing/subscription — cancels renewals and drops the stored billing key. */
+router.delete('/subscription', requireJwtAuth, async (req, res) => {
+  try {
+    const context = await subscriptionContext(req, res);
+    if (!context) {
+      return;
+    }
+    const outcome = await context.service.cancel(context.userId);
+    if (outcome.ok) {
+      return res.status(200).json({ subscription: outcome.subscription });
+    }
+    return res.status(404).json({ ok: false, code: outcome.code });
+  } catch (error) {
+    logger.error('[billing/subscription] Failed to cancel subscription', error);
+    return res.status(500).json({ ok: false, code: 'subscription_cancel_failed' });
   }
 });
 
