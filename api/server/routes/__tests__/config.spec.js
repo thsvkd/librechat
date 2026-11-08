@@ -1,5 +1,10 @@
 jest.mock('~/cache/getLogStores');
 
+const mockCountUsers = jest.fn(async () => 0);
+jest.mock('~/models', () => ({
+  countUsers: (...args) => mockCountUsers(...args),
+}));
+
 const mockGetAppConfig = jest.fn();
 jest.mock('~/server/services/Config/app', () => ({
   getAppConfig: (...args) => mockGetAppConfig(...args),
@@ -137,6 +142,30 @@ describe('GET /api/config', () => {
       expect(mockGetAppConfig).not.toHaveBeenCalledWith(
         expect.objectContaining({ failClosed: true }),
       );
+    });
+
+    it('hides the sign-up entry once a capped deployment is full, and never counts when uncapped', async () => {
+      process.env.ALLOW_REGISTRATION = 'true';
+
+      mockGetAppConfig.mockResolvedValue({
+        ...baseAppConfig,
+        registration: { ...baseAppConfig.registration, maxRegistrations: 10 },
+      });
+      mockCountUsers.mockResolvedValueOnce(9).mockResolvedValueOnce(10);
+
+      const app = createApp(null);
+
+      const open = await request(app).get('/api/config');
+      expect(open.body.registrationEnabled).toBe(true);
+      expect(open.body.registrationOpen).toBe(true);
+
+      const full = await request(app).get('/api/config');
+      expect(full.body.registrationOpen).toBe(false);
+
+      mockGetAppConfig.mockResolvedValue(baseAppConfig);
+      mockCountUsers.mockClear();
+      await request(app).get('/api/config');
+      expect(mockCountUsers).not.toHaveBeenCalled();
     });
 
     it('should serve the pre-login config: __base__ socialLogins and interface, YAML Turnstile', async () => {

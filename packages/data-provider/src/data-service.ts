@@ -353,6 +353,23 @@ export function getUserBalance(): Promise<t.TBalanceResponse> {
   return request.get(endpoints.balance());
 }
 
+export function getBillingOrders(): Promise<{ orders: t.TBillingOrderRecord[] }> {
+  return request.get(endpoints.billingOrders());
+}
+
+export function createBillingOrder(payload: {
+  planId: string;
+}): Promise<t.TCreateBillingOrderResponse> {
+  return request.post(endpoints.billingOrders(), payload);
+}
+
+export function confirmBillingPayment(payload: {
+  paymentKey: string;
+  orderId: string;
+}): Promise<t.TConfirmBillingPaymentResponse> {
+  return request.post(endpoints.billingConfirm(), payload);
+}
+
 export const login = (payload: t.TLoginUser): Promise<t.TLoginResponse> => {
   return request.post(endpoints.login(), payload);
 };

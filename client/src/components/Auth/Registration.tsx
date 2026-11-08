@@ -67,8 +67,14 @@ const Registration: React.FC = () => {
     },
     onError: (error: unknown) => {
       setIsSubmitting(false);
-      if ((error as TError).response?.data?.message) {
-        setErrorMessage((error as TError).response?.data?.message ?? '');
+      const data = (error as TError).response?.data as
+        | { message?: string; code?: string }
+        | undefined;
+      /** Stable server codes map to localized copy; raw messages stay the fallback. */
+      if (data?.code === 'registration_full') {
+        setErrorMessage(localize('com_auth_registration_full'));
+      } else if (data?.message) {
+        setErrorMessage(data.message);
       }
     },
   });

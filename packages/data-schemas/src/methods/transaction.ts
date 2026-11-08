@@ -123,6 +123,14 @@ export function createTransactionMethods(
 } {
   /** Calculate and set the tokenValue for a transaction */
   function calculateTokenValue(txn: InternalTxDoc) {
+    if (txn.tokenType === 'credits') {
+      /* A credits row is a plain credit delta (auto-refill, payment top-up), never token-priced:
+         its value is exactly the raw amount. The settleAutoRefill reader treats `rawAmount` as
+         the credit delta, so pinning tokenValue here keeps the ledger and the balance in step. */
+      txn.rate = 1;
+      txn.tokenValue = txn.rawAmount ?? 0;
+      return;
+    }
     const { valueKey, tokenType, model, endpointTokenConfig, inputTokenCount } = txn;
     const multiplier = Math.abs(
       txMethods.getMultiplier({

@@ -26,6 +26,8 @@ export enum QueryKeys {
   name = 'name', // user key name
   models = 'models',
   balance = 'balance',
+  /* The caller's payment orders for the billing page */
+  billingOrders = 'billingOrders',
   endpoints = 'endpoints',
   tokenConfig = 'tokenConfig',
   reasoningCapabilities = 'reasoningCapabilities',
@@ -136,6 +138,10 @@ export const DynamicQueryKeys = {
 } as const;
 
 export enum MutationKeys {
+  /** Creates a payment order for a configured plan */
+  billingCreateOrder = 'billingCreateOrder',
+  /** Exchanges a Toss paymentKey for granted credits */
+  billingConfirmPayment = 'billingConfirmPayment',
   approveCodeSetup = 'approveCodeSetup',
   denyCodeSetup = 'denyCodeSetup',
   resetToolApprovalGrants = 'resetToolApprovalGrants',

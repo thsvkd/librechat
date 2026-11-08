@@ -2114,3 +2114,36 @@ export const useAcceptTermsMutation = (
     onMutate: options?.onMutate,
   });
 };
+
+/** Creates a payment order for a configured plan; the server fixes amount and credits. */
+export const useCreateBillingOrderMutation = (): UseMutationResult<
+  t.TCreateBillingOrderResponse,
+  unknown,
+  { planId: string },
+  unknown
+> => {
+  return useMutation((payload: { planId: string }) => dataService.createBillingOrder(payload), {
+    mutationKey: [MutationKeys.billingCreateOrder],
+  });
+};
+
+/** Exchanges a Toss paymentKey for granted credits and refreshes the balance everywhere. */
+export const useConfirmBillingPaymentMutation = (): UseMutationResult<
+  t.TConfirmBillingPaymentResponse,
+  unknown,
+  { paymentKey: string; orderId: string },
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation(
+    (payload: { paymentKey: string; orderId: string }) =>
+      dataService.confirmBillingPayment(payload),
+    {
+      mutationKey: [MutationKeys.billingConfirmPayment],
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: [QueryKeys.balance] });
+        queryClient.invalidateQueries({ queryKey: [QueryKeys.billingOrders] });
+      },
+    },
+  );
+};

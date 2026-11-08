@@ -122,7 +122,7 @@ function Login() {
           setError={setError}
         />
       )}
-      {startupConfig?.registrationEnabled === true && (
+      {startupConfig?.registrationEnabled === true && startupConfig?.registrationOpen !== false && (
         <p className="text-text-secondary my-4 text-center text-sm font-light">
           {' '}
           {localize('com_auth_no_account')}{' '}

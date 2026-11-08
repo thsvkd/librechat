@@ -466,6 +466,9 @@ interface:
 
 registration:
   socialLogins: ['github', 'google', 'discord', 'openid', 'facebook', 'apple', 'saml']
+  # Hard cap on total registered accounts. When reached, registration is refused even for a
+  # valid invite token. Unset keeps today's uncapped behavior.
+  # maxRegistrations: 10
   # allowedDomains:
   # - "gmail.com"
   # How long a started social login may take to return from the provider (ms, default 600000)
@@ -495,6 +498,23 @@ registration:
 #  enabled: false
 # Note: If balance.enabled is true, transactions will always be enabled
 # regardless of this setting to ensure balance tracking works correctly
+
+# Example Billing settings (Toss Payments). Secrets are env-only, never here:
+# TOSS_SECRET_KEY, TOSS_CLIENT_KEY and TOSS_WEBHOOK_SECURITY_KEY must be set as environment
+# variables. Billing routes answer 404 until TOSS_SECRET_KEY exists, and the client shows the
+# "Buy credits" entry only when a client key is set too and plans are enabled below.
+# billing:
+#   enabled: true
+#   plans:
+#     - planId: topup_5k
+#       kind: topup            # one-off purchase
+#       amountKrw: 5000
+#       credits: 900000        # 1 credit = 1 token convention (raw tokens = credits / 6)
+#     - planId: premium_monthly
+#       kind: subscription     # auto-billing lands in a later phase; orders work today
+#       amountKrw: 9900
+#       credits: 2000000
+#       periodDays: 31         # billing period; reserved for the renewal job
 
 # Speech (STT/TTS) outbound requests to operator-provided target URLs are SSRF-guarded
 # at connect time: private, loopback, link-local, and cloud-metadata targets are blocked

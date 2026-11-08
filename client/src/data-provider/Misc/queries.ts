@@ -1,6 +1,6 @@
 import { useRecoilValue } from 'recoil';
-import { QueryKeys, dataService } from 'librechat-data-provider';
 import { useQuery } from '@tanstack/react-query';
+import { QueryKeys, dataService } from 'librechat-data-provider';
 import type { QueryObserverResult, UseQueryOptions } from '@tanstack/react-query';
 import type t from 'librechat-data-provider';
 import store from '~/store';
@@ -29,6 +29,23 @@ export const useGetUserBalance = (
     ...config,
     enabled: (config?.enabled ?? true) === true && queriesEnabled,
   });
+};
+
+/** The caller's payment orders; only fetched where billing is advertised. */
+export const useGetBillingOrdersQuery = (
+  config?: UseQueryOptions<{ orders: t.TBillingOrderRecord[] }>,
+): QueryObserverResult<{ orders: t.TBillingOrderRecord[] }> => {
+  const queriesEnabled = useRecoilValue<boolean>(store.queriesEnabled);
+  return useQuery<{ orders: t.TBillingOrderRecord[] }>(
+    [QueryKeys.billingOrders],
+    () => dataService.getBillingOrders(),
+    {
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      ...config,
+      enabled: (config?.enabled ?? true) === true && queriesEnabled,
+    },
+  );
 };
 
 export const useGetSearchEnabledQuery = (

@@ -9,6 +9,8 @@ import type {
   TCustomConfig,
   EndpointsDropParamsMap,
   TTransactionsConfig,
+  TBillingPlan,
+  TBillingStartupConfig,
 } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
 import { resolveCustomEndpointSecrets } from '~/admin/secrets';
@@ -55,6 +57,38 @@ export function getTransactionsConfig(appConfig?: AppConfig): Partial<TTransacti
   }
 
   return transactionsConfig;
+}
+
+/**
+ * The startup-config view of billing: present only when the deployment can actually take a
+ * payment — enabled yaml plans plus both env keys. The client key is publishable by design; the
+ * secret key never leaves the server, so this discloses nothing new.
+ * */
+export function getBillingStartupConfig(appConfig?: AppConfig): TBillingStartupConfig | undefined {
+  const clientKey = process.env.TOSS_CLIENT_KEY;
+  const secretKey = process.env.TOSS_SECRET_KEY;
+  if (!clientKey || !secretKey) {
+    return undefined;
+  }
+  const plans = appConfig?.billing?.enabled ? (appConfig.billing.plans ?? []) : [];
+  /* AppConfig keeps config fields partial (a yaml-derived view), so only complete plans are
+     publishable; an incomplete entry is a config error, not something to send a client. */
+  const publicPlans = plans.filter(
+    (plan): plan is TBillingPlan =>
+      plan.planId != null && plan.kind != null && plan.amountKrw != null && plan.credits != null,
+  );
+  if (publicPlans.length === 0) {
+    return undefined;
+  }
+  return {
+    clientKey,
+    plans: publicPlans.map(({ planId, kind, amountKrw, credits }) => ({
+      planId,
+      kind,
+      amountKrw,
+      credits,
+    })),
+  };
 }
 
 export const getCustomEndpointConfig = ({

@@ -47,6 +47,9 @@ export const userPreferences = () => `${user()}/preferences`;
 
 export const balance = () => `${BASE_URL}/api/balance`;
 
+export const billingOrders = () => `${BASE_URL}/api/billing/orders`;
+export const billingConfirm = () => `${BASE_URL}/api/billing/confirm`;
+
 export const userPlugins = () => `${BASE_URL}/api/user/plugins`;
 
 export const deleteUser = () => `${BASE_URL}/api/user/delete`;

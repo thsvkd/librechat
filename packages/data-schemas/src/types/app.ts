@@ -114,6 +114,7 @@ export interface AppConfig {
   turnstileConfig?: Partial<TCustomConfig['turnstile']>;
   /** Balance configuration */
   balance?: Partial<TCustomConfig['balance']>;
+  billing?: Partial<TCustomConfig['billing']>;
   /** Transactions configuration */
   transactions?: TCustomConfig['transactions'];
   /** Speech configuration */

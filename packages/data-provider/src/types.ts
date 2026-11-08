@@ -1327,6 +1327,34 @@ export type TBalanceResponse = {
 };
 
 /* -------------------------------------------------------------------------- */
+/* Billing (payment orders)                                                    */
+/* -------------------------------------------------------------------------- */
+
+export type TBillingOrderRecord = {
+  orderId: string;
+  planId?: string;
+  kind: 'topup' | 'subscription';
+  amountKrw: number;
+  credits: number;
+  status: 'pending' | 'confirmed' | 'credited' | 'failed' | 'canceled';
+  createdAt: string;
+};
+
+/** Body of `POST /api/billing/orders`; the server fixes amount and credits from the plan. */
+export type TCreateBillingOrderResponse = {
+  orderId: string;
+  planId: string;
+  amountKrw: number;
+  credits: number;
+};
+
+export type TConfirmBillingPaymentResponse = {
+  ok: true;
+  status: 'credited' | 'already_credited';
+  tokenCredits: number | null;
+};
+
+/* -------------------------------------------------------------------------- */
 /* Skill UI extensions (not yet persisted — phase 2 backend will fill these)  */
 /* -------------------------------------------------------------------------- */
 

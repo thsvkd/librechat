@@ -27,6 +27,8 @@ const {
   resolvePullRequestCapabilities,
   resolvePreLoginAppConfig,
   withSafePolicyLinks,
+  isRegistrationOpen,
+  getBillingStartupConfig,
 } = require('@librechat/api');
 const {
   DEFAULT_MCP_APP_CSP_LIMITS,
@@ -39,6 +41,7 @@ const { hasCapability, getHeldCapabilities } = require('~/server/middleware/role
 const { getLdapConfig } = require('~/server/services/Config/ldap');
 const { getRumConfig } = require('~/server/services/Config/rum');
 const { getAppConfig } = require('~/server/services/Config/app');
+const db = require('~/models');
 
 const router = express.Router();
 const emailLoginEnabled =
@@ -244,6 +247,16 @@ router.get('/', async function (req, res) {
         rum: getRumConfig(baseConfig?.config?.telemetry),
       };
 
+      /** The cap only matters when it is configured; an uncapped deployment never pays the
+       *  count query. Invite-only registrations hide the sign-up entry via registrationEnabled. */
+      if (payload.registrationEnabled && baseConfig?.registration?.maxRegistrations != null) {
+        const userCount = await db.countUsers();
+        payload.registrationOpen = isRegistrationOpen({
+          maxRegistrations: baseConfig.registration.maxRegistrations,
+          userCount,
+        });
+      }
+
       const interfaceConfig = baseConfig?.interfaceConfig;
       const preLoginInterface = buildPreLoginInterface(interfaceConfig);
       if (preLoginInterface) {
@@ -327,6 +340,7 @@ router.get('/', async function (req, res) {
       turnstile: appConfig?.turnstileConfig,
       modelSpecs: sanitizeModelSpecs(excludeHiddenModelSpecs(appConfig?.modelSpecs)),
       balance: balanceConfig,
+      billing: getBillingStartupConfig(appConfig),
       bundlerURL: process.env.SANDPACK_BUNDLER_URL,
       staticBundlerURL: process.env.SANDPACK_STATIC_BUNDLER_URL,
       sharePointFilePickerEnabled,

@@ -16,6 +16,7 @@ export * from './passkey';
 export * from './passkey/handlers';
 export * from './verification';
 export * from './invite';
+export * from './registrationCap';
 export * from './codeapi';
 export * from './openidRoleSync';
 export * from './userDocCache';
