@@ -185,3 +185,25 @@ describe('top-up confirm → grant against the real data-schemas methods', () =>
     expect((await methods.findBillingOrderByOrderId(order.orderId))?.status).toBe('credited');
   });
 });
+
+describe('top-up cancel → recovery against the real data-schemas methods', () => {
+  it('claws back a granted top-up once across repeated cancels', async () => {
+    const order = await pendingOrder();
+    const { confirmPayment, refundCredits } = wire(fakeToss());
+    await confirmPayment(order);
+
+    const cancel = () => refundCredits({ orderId: order.orderId, cancelReason: 'test_cancel' });
+    await expect(cancel()).resolves.toEqual({
+      ok: true,
+      status: 'recovered',
+      recovered: CREDITS,
+    });
+    await expect(cancel()).resolves.toEqual({ ok: true, status: 'no_credits_to_recover' });
+
+    expect(await balanceOf(order.userId)).toBe(0);
+    expect(await ledgerRows(order.orderId, 'paymentRefund')).toHaveLength(1);
+    const stored = await methods.findBillingOrderByOrderId(order.orderId);
+    expect(stored?.status).toBe('canceled');
+    expect(stored?.recoveredTxId?.toString()).toMatch(/^[0-9a-f]{24}$/);
+  });
+});
