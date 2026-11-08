@@ -1354,6 +1354,12 @@ export type TConfirmBillingPaymentResponse = {
   tokenCredits: number | null;
 };
 
+/** How many of the caller's recent unsettled top-ups were looked up, and how many got credited. */
+export type TReconcileBillingResponse = {
+  checked: number;
+  credited: number;
+};
+
 /** The caller's subscription as the server exposes it; the billing key never leaves the server. */
 export type TBillingSubscription = {
   planId: string;

@@ -6,11 +6,13 @@ const mockStartup = jest.fn();
 const mockCreateOrder = jest.fn();
 const mockRequestPayment = jest.fn();
 const mockSubscription = jest.fn(() => ({ data: undefined as unknown }));
+const mockReconcile = jest.fn();
 
 jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => ({ data: mockStartup() }),
   useCreateBillingOrderMutation: () => ({ mutateAsync: (args: unknown) => mockCreateOrder(args) }),
   useGetBillingSubscriptionQuery: () => mockSubscription(),
+  useReconcileBillingMutation: () => ({ mutate: mockReconcile }),
 }));
 
 jest.mock('~/utils/tossPayments', () => ({
@@ -40,6 +42,14 @@ beforeEach(() => {
 });
 
 describe('TopUpDialog', () => {
+  it('settles unreturned top-ups when it opens, and not while closed', () => {
+    const { rerender } = render(<TopUpDialog open={false} onOpenChange={jest.fn()} />);
+    expect(mockReconcile).not.toHaveBeenCalled();
+
+    rerender(<TopUpDialog open onOpenChange={jest.fn()} />);
+    expect(mockReconcile).toHaveBeenCalledTimes(1);
+  });
+
   it('lists the configured plans with their server prices', () => {
     renderDialog();
 
