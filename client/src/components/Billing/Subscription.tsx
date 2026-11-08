@@ -92,8 +92,8 @@ export default function Subscription() {
         customerKey,
         request: {
           method: 'CARD',
-          successUrl: `${billingRedirectUrl('subscribe/success')}?planId=${encodeURIComponent(plan.planId)}`,
-          failUrl: billingRedirectUrl('fail'),
+          successUrl: `${billingRedirectUrl('subscribe/success', billing?.returnOrigin)}?planId=${encodeURIComponent(plan.planId)}`,
+          failUrl: billingRedirectUrl('fail', billing?.returnOrigin),
         },
       });
     } catch (error) {

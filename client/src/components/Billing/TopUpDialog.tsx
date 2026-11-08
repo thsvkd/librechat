@@ -93,8 +93,8 @@ export default function TopUpDialog({
               : 'com_ui_billing_plan_topup',
           ),
           ...(user?.username ? { customerName: user.username } : {}),
-          successUrl: billingRedirectUrl('success'),
-          failUrl: billingRedirectUrl('fail'),
+          successUrl: billingRedirectUrl('success', billing?.returnOrigin),
+          failUrl: billingRedirectUrl('fail', billing?.returnOrigin),
         },
       });
       /* requestPayment navigates away on success; reaching here means the window closed without

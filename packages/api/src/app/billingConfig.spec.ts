@@ -30,6 +30,19 @@ describe('getBillingStartupConfig', () => {
     expect(JSON.stringify(result)).not.toContain('sk_test_secret');
   });
 
+  it('publishes the return origin only when billing.returnOrigin is set', () => {
+    process.env.TOSS_CLIENT_KEY = 'ck_test_public';
+    process.env.TOSS_SECRET_KEY = 'sk_test_secret';
+
+    expect(getBillingStartupConfig(configured)?.returnOrigin).toBeUndefined();
+    expect(
+      getBillingStartupConfig({
+        ...configured,
+        billing: { ...configured.billing, returnOrigin: 'https://pay.example.com' },
+      } as unknown as AppConfig)?.returnOrigin,
+    ).toBe('https://pay.example.com');
+  });
+
   it('stays absent without either env key', () => {
     process.env.TOSS_CLIENT_KEY = 'ck_test_public';
     delete process.env.TOSS_SECRET_KEY;
