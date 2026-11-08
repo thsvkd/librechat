@@ -1,15 +1,11 @@
 import { logger } from '@librechat/data-schemas';
-import {
-  extractEnvVariable,
-  systemOneConfigSchema,
-  systemOneRequestSchema,
-  systemOneResponseSchema,
-} from 'librechat-data-provider';
+import { systemOneRequestSchema, systemOneResponseSchema } from 'librechat-data-provider';
 import type { TSystemOneErrorCode } from 'librechat-data-provider';
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types';
 import { isAddressAllowed, isSSRFTarget, resolveHostnameSSRF } from '~/auth';
 import { getSafeErrorMetadata } from '~/utils/errors';
+import { resolveSystemOne } from './config';
 
 type SystemOneHandlerDeps = {
   fetch: typeof globalThis.fetch;
@@ -47,13 +43,19 @@ export function createSystemOneHandler({ fetch }: SystemOneHandlerDeps) {
       res.status(401).json({ message: 'Authentication required' });
       return;
     }
-    /** The merged config is partial, so the schema supplies the defaults a missing field needs. */
-    const loaded = systemOneConfigSchema.safeParse(req.config?.systemOne ?? {});
-    const config = loaded.success ? loaded.data : undefined;
-    if (config?.enabled !== true || !config.baseURL) {
-      fail(res, 'disabled');
+    const resolution = resolveSystemOne(req.config?.systemOne);
+    if (!resolution.ok) {
+      if (resolution.error.code === 'disabled') {
+        fail(res, 'disabled');
+        return;
+      }
+      logger.warn(
+        `[SystemOne] Not usable: ${resolution.error.code} (check systemOne in librechat.yaml)`,
+      );
+      fail(res, 'unavailable');
       return;
     }
+    const config = resolution.value;
 
     const parsed = systemOneRequestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -65,12 +67,12 @@ export function createSystemOneHandler({ fetch }: SystemOneHandlerDeps) {
       return;
     }
 
-    const apiKey = config.apiKey ? extractEnvVariable(config.apiKey) : undefined;
-    const target = `${config.baseURL.replace(/\/+$/, '')}/v1/decisions`;
+    const target = `${config.baseURL}/v1/decisions`;
     /* SSRF guard, the same contract as speech/OCR: the operator's YAML chooses the host, but a
        wrong or repointed value must not turn this authenticated route into a probe of the
        deployment's internal network. A private destination (a tailnet IP like a Mac Studio is
-       one) needs an explicit `allowedAddresses` exemption. */
+       one) needs an explicit `allowedAddresses` exemption. `resolveSystemOne` already resolved
+       the `${ENV_VAR}` references, so the guard sees the real address. */
     let hostname: string;
     let port: string | null;
     try {
@@ -104,7 +106,7 @@ export function createSystemOneHandler({ fetch }: SystemOneHandlerDeps) {
         redirect: 'error',
         headers: {
           'Content-Type': 'application/json',
-          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+          ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
         },
         body: JSON.stringify(parsed.data),
         signal: AbortSignal.timeout(config.timeoutMs),
