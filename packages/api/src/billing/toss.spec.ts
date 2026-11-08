@@ -176,4 +176,80 @@ describe('createTossClient', () => {
       { ok: false, code: 'malformed_response' },
     );
   });
+
+  it('issues a billing key from the auth redirect and keeps only the key', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({ billingKey: 'bk_1', customerKey: 'lc-user=1', card: { number: '1234' } }),
+      );
+    const client = createTossClient({ secretKey, fetchImpl: fetchImpl as never });
+
+    await expect(
+      client.issueBillingKey({ authKey: 'auth_1', customerKey: 'lc-user=1' }),
+    ).resolves.toEqual({ ok: true, billingKey: 'bk_1' });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://api.tosspayments.com/v1/billing/authorizations/issue');
+    expect(JSON.parse(init.body)).toEqual({ authKey: 'auth_1', customerKey: 'lc-user=1' });
+  });
+
+  it('charges a billing key with an order-seeded idempotency key', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValue(jsonResponse({ status: 'DONE', paymentKey: 'pk_sub' }));
+    const client = createTossClient({ secretKey, fetchImpl: fetchImpl as never });
+    const charge = (orderId: string) =>
+      client.chargeBillingKey({
+        billingKey: 'bk/1',
+        customerKey: 'lc-user=1',
+        orderId,
+        orderName: 'premium',
+        amount: 9900,
+      });
+
+    await expect(charge('lc_s0_a')).resolves.toEqual({
+      ok: true,
+      status: 'DONE',
+      paymentKey: 'pk_sub',
+    });
+    await charge('lc_s0_a');
+    await charge('lc_s1_a');
+
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://api.tosspayments.com/v1/billing/bk%2F1');
+    expect(JSON.parse(init.body)).toEqual({
+      customerKey: 'lc-user=1',
+      orderId: 'lc_s0_a',
+      orderName: 'premium',
+      amount: 9900,
+    });
+    const keys = fetchImpl.mock.calls.map(([, call]) => call.headers['Idempotency-Key']);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('maps a refused charge and a key-less issue response to stable codes', async () => {
+    const refused = createTossClient({
+      secretKey,
+      fetchImpl: jest.fn().mockResolvedValue(jsonResponse({ message: '한도 초과' }, 400)) as never,
+    });
+    await expect(
+      refused.chargeBillingKey({
+        billingKey: 'bk',
+        customerKey: 'c',
+        orderId: 'o',
+        orderName: 'n',
+        amount: 1,
+      }),
+    ).resolves.toEqual({ ok: false, code: 'rejected', status: 400 });
+
+    const keyless = createTossClient({
+      secretKey,
+      fetchImpl: jest.fn().mockResolvedValue(jsonResponse({ customerKey: 'c' })) as never,
+    });
+    await expect(keyless.issueBillingKey({ authKey: 'a', customerKey: 'c' })).resolves.toEqual({
+      ok: false,
+      code: 'malformed_response',
+    });
+  });
 });

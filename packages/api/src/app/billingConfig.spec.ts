@@ -68,4 +68,24 @@ describe('getBillingStartupConfig', () => {
     } as unknown as AppConfig;
     expect(getBillingStartupConfig(partial)?.plans).toEqual(plans);
   });
+
+  it('advertises recurring subscriptions only when the toggle is on and autoRefill is off', () => {
+    process.env.TOSS_CLIENT_KEY = 'ck_test_public';
+    process.env.TOSS_SECRET_KEY = 'sk_test_secret';
+    const subscriptionPlans = [plans[0], { ...plans[1], periodDays: 31 }];
+    const withToggle = (autoRefillEnabled: boolean) =>
+      ({
+        config: {},
+        balance: { autoRefillEnabled },
+        billing: { enabled: true, plans: subscriptionPlans, subscription: { enabled: true } },
+      }) as unknown as AppConfig;
+
+    expect(getBillingStartupConfig(withToggle(false))).toEqual({
+      clientKey: 'ck_test_public',
+      plans: subscriptionPlans,
+      subscriptions: true,
+    });
+    expect(getBillingStartupConfig(withToggle(true))?.subscriptions).toBeUndefined();
+    expect(getBillingStartupConfig(configured)?.subscriptions).toBeUndefined();
+  });
 });

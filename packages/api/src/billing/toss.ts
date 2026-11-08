@@ -28,6 +28,10 @@ export type TossCancelResult =
   | { ok: true; status: string; canceledAmount: number }
   | { ok: false; code: TossFailureCode; status?: number };
 
+export type TossIssueBillingKeyResult =
+  | { ok: true; billingKey: string }
+  | { ok: false; code: TossFailureCode; status?: number };
+
 export interface TossClient {
   /** Server-side confirm of a payment-window payment with the amount the server stored. */
   confirmPayment(args: {
@@ -44,6 +48,20 @@ export interface TossClient {
     cancelReason: string;
     cancelAmount?: number;
   }): Promise<TossCancelResult>;
+  /** Exchanges the `authKey` from the billing-auth redirect for a reusable billing key. */
+  issueBillingKey(args: {
+    authKey: string;
+    customerKey: string;
+  }): Promise<TossIssueBillingKeyResult>;
+  /** Charges a stored billing key; the Idempotency-Key is seeded by `orderId`, so retrying the
+   *  same order replays Toss's first answer instead of charging twice. */
+  chargeBillingKey(args: {
+    billingKey: string;
+    customerKey: string;
+    orderId: string;
+    orderName: string;
+    amount: number;
+  }): Promise<TossConfirmResult>;
 }
 
 const TOSS_BASE = 'https://api.tosspayments.com';
@@ -57,6 +75,7 @@ interface TossPaymentResponse {
   canceledAmount?: unknown;
   cancelableAmount?: unknown;
   canceledAt?: unknown;
+  billingKey?: unknown;
 }
 
 function asPaymentResponse(body: unknown): TossPaymentResponse | null {
@@ -213,6 +232,39 @@ export function createTossClient(deps: {
         return { ok: false, code: 'malformed_response' };
       }
       return { ok: true, status, canceledAmount };
+    },
+
+    async issueBillingKey({ authKey, customerKey }) {
+      const result = await request('/v1/billing/authorizations/issue', {
+        method: 'POST',
+        body: { authKey, customerKey },
+        idempotencySeed: `billing-issue:${authKey}`,
+      });
+      if (!result.ok) {
+        return result;
+      }
+      const billingKey = asPaymentResponse(result.json)?.billingKey;
+      if (typeof billingKey !== 'string' || billingKey.length === 0) {
+        return { ok: false, code: 'malformed_response' };
+      }
+      return { ok: true, billingKey };
+    },
+
+    async chargeBillingKey({ billingKey, customerKey, orderId, orderName, amount }) {
+      const result = await request(`/v1/billing/${encodeURIComponent(billingKey)}`, {
+        method: 'POST',
+        body: { customerKey, orderId, orderName, amount },
+        idempotencySeed: `billing-charge:${orderId}`,
+      });
+      if (!result.ok) {
+        return result;
+      }
+      const payment = asPaymentResponse(result.json);
+      const status = typeof payment?.status === 'string' ? payment.status : '';
+      if (!status || typeof payment?.paymentKey !== 'string') {
+        return { ok: false, code: 'malformed_response' };
+      }
+      return { ok: true, status, paymentKey: payment.paymentKey };
     },
   };
 }

@@ -13,6 +13,7 @@ import type {
   TBillingStartupConfig,
 } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
+import { getSubscriptionSettings } from '~/billing/subscription';
 import { resolveCustomEndpointSecrets } from '~/admin/secrets';
 import { isEnabled } from '~/utils';
 
@@ -82,12 +83,14 @@ export function getBillingStartupConfig(appConfig?: AppConfig): TBillingStartupC
   }
   return {
     clientKey,
-    plans: publicPlans.map(({ planId, kind, amountKrw, credits }) => ({
+    plans: publicPlans.map(({ planId, kind, amountKrw, credits, periodDays }) => ({
       planId,
       kind,
       amountKrw,
       credits,
+      ...(periodDays != null ? { periodDays } : {}),
     })),
+    ...(getSubscriptionSettings(appConfig) ? { subscriptions: true } : {}),
   };
 }
 

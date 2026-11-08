@@ -27,6 +27,8 @@ function makeDeps(overrides?: { toss?: Partial<TossClient>; order?: TestOrder | 
     confirmPayment: jest.fn().mockResolvedValue({ ok: true, status: 'DONE', paymentKey: 'pk_1' }),
     getPayment: jest.fn(),
     cancelPayment: jest.fn(),
+    issueBillingKey: jest.fn(),
+    chargeBillingKey: jest.fn(),
     ...overrides?.toss,
   };
   const findOrderByOrderId = jest
@@ -69,6 +71,18 @@ describe('createConfirmPayment', () => {
       code: 'order_not_owned',
     });
     expect(toss.confirmPayment).not.toHaveBeenCalled();
+  });
+
+  it('never payment-confirms a billing-key subscription order', async () => {
+    const { toss, deps } = makeDeps({ order: pendingOrder });
+    const confirm = createConfirmPayment(deps);
+
+    await expect(confirm({ ...args, orderId: 'lc_s0_sub_x' })).resolves.toEqual({
+      ok: false,
+      code: 'payment_not_confirmable',
+    });
+    expect(toss.confirmPayment).not.toHaveBeenCalled();
+    expect(deps.markFailed).not.toHaveBeenCalled();
   });
 
   it('answers success without re-granting for a credited order', async () => {

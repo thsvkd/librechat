@@ -8,6 +8,22 @@ export function createOrderId(userId: string): string {
   return `lc_${owner}_${tail}`;
 }
 
+/** One order per subscription charge attempt: the same attempt always yields the same id (and so
+ *  the same Toss Idempotency-Key), while a new period or a retry after a refusal yields a new one.
+ *  The `lc_s<n>_` prefix never collides with `createOrderId`, whose owner part is hex. */
+export function subscriptionOrderId(attempt: {
+  _id: string;
+  failCount: number;
+  periodEnd: Date;
+}): string {
+  return `lc_s${attempt.failCount}_${attempt._id}_${attempt.periodEnd.getTime().toString(36)}`;
+}
+
+/** Whether an order was charged on a billing key (so it must never go through payment confirm). */
+export function isSubscriptionOrderId(orderId: string): boolean {
+  return /^lc_s\d+_/.test(orderId);
+}
+
 /** Toss customerKey: 22-50 chars with at least one special char; the user id is an opaque
  *  ObjectId, so nothing personal (email, phone) reaches the PG this way. */
 export function createCustomerKey(userId: string): string {
