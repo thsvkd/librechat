@@ -1,5 +1,6 @@
 import { createGrantCredits, type CreditableOrder } from './credits';
 import { isTerminalRejection, type TossClient } from './toss';
+import { isSubscriptionOrderId } from './ids';
 
 /** Server-owned price table entry: an order is created only from a known plan, and the client
  *  never supplies an amount. Plans come from `librechat.yaml` (`billing.plans`). */
@@ -8,6 +9,8 @@ export interface BillingPlan {
   kind: 'topup' | 'subscription';
   amountKrw: number;
   credits: number;
+  /** Renewal period of a subscription plan. */
+  periodDays?: number;
 }
 
 /** Resolves a requested plan id to its server-side price, or null when unknown/disabled. */
@@ -71,6 +74,11 @@ export function createConfirmPayment(deps: ConfirmDependencies) {
     }
     if (order.userId !== userId) {
       return { ok: false, code: 'order_not_owned' };
+    }
+    if (isSubscriptionOrderId(orderId)) {
+      /* A billing-key charge is settled by the subscription runner; a payment confirm (client or
+         webhook DONE recovery) racing it could otherwise mark the pending order failed. */
+      return { ok: false, code: 'payment_not_confirmable' };
     }
     if (order.status === 'credited') {
       return { ok: true, status: 'already_credited' };
