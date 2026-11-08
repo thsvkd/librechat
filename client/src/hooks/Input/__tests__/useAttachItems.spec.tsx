@@ -115,6 +115,7 @@ function accessContext(canUseFileSearch?: boolean): TAuthContext {
     isAuthReady: true,
     error: undefined,
     login: jest.fn(),
+    accessLogin: jest.fn(),
     logout: jest.fn(),
     completeAuthentication: jest.fn(),
     setError: jest.fn(),

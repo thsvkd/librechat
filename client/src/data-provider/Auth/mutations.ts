@@ -57,6 +57,32 @@ export const useLoginUserMutation = (
   });
 };
 
+/** Signs in from the Cloudflare Access assertion, clearing state the way a password login does. */
+export const useAccessLoginMutation = (): UseMutationResult<
+  t.TLoginResponse,
+  unknown,
+  undefined,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  const clearStates = useClearStates();
+  const resetDefaultPreset = useResetRecoilState(store.defaultPreset);
+  const setQueriesEnabled = useSetRecoilState<boolean>(store.queriesEnabled);
+  return useMutation([MutationKeys.accessLogin], {
+    mutationFn: () => dataService.accessLogin(),
+    onMutate: () => {
+      setQueriesEnabled(false);
+      resetDefaultPreset();
+      clearStates();
+      queryClient.removeQueries();
+    },
+    // Queries re-enabled in setUserContext (AuthContext) after setTokenHeader runs
+    onError: () => {
+      setQueriesEnabled(true);
+    },
+  });
+};
+
 export const useRefreshTokenMutation = (
   options?: t.MutationOptions<t.TRefreshTokenResponse | undefined, undefined, unknown, unknown>,
 ): UseMutationResult<t.TRefreshTokenResponse | undefined, unknown, undefined, unknown> => {

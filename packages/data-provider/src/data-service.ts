@@ -397,6 +397,11 @@ export const login = (payload: t.TLoginUser): Promise<t.TLoginResponse> => {
   return request.post(endpoints.login(), payload);
 };
 
+/** Signs in from the Cloudflare Access assertion the edge attaches to the request. */
+export const accessLogin = (): Promise<t.TLoginResponse> => {
+  return request.post(endpoints.accessLogin());
+};
+
 export const logout = (): Promise<m.TLogoutResponse> => {
   return request.post(endpoints.logout());
 };
