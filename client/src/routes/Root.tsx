@@ -38,9 +38,9 @@ import { SteerHostProvider, appSteerHost } from '~/Providers/SteerHostContext';
 import KeyboardDeleteDialog from '~/components/Nav/KeyboardDeleteDialog';
 import { useUserTermsQuery, useGetStartupConfig } from '~/data-provider';
 import { MobileDrawerScrim } from '~/components/UnifiedSidebar/mobile';
+import { BillingReconcile } from '~/components/Billing/useReconcile';
 import AnalyticsConsent from '~/components/System/AnalyticsConsent';
 import useKeyboardShortcuts from '~/hooks/useKeyboardShortcuts';
-import useReconcile from '~/components/Billing/useReconcile';
 import useDrawerDismiss from '~/hooks/Nav/useDrawerDismiss';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
@@ -64,12 +64,6 @@ function ReplyNotifications() {
 /** Isolates the route subscription that keeps the routed conversation's history cached. */
 function MessagesRetention() {
   useMessagesRetention();
-  return null;
-}
-
-/** Settles top-ups whose browser never returned to confirm them, once per authenticated mount. */
-function BillingReconcile() {
-  useReconcile(true);
   return null;
 }
 

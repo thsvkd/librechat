@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useToastContext } from '@librechat/client';
 import { useReconcileBillingMutation } from '~/data-provider';
 import { useLocalize } from '~/hooks';
@@ -32,4 +33,17 @@ export default function useReconcile(active: boolean) {
       },
     });
   }, [active, mutate]);
+}
+
+const BILLING_PAGE = /^\/billing(\/|$)/;
+
+/**
+ * App-shell trigger: reconciles once per mount, but not on a `/billing/*` page, which owns its
+ * own confirm (a reconcile racing it on the same Idempotency-Key makes one of them answer 409).
+ * Leaving a billing page for the app counts as the mount, so a user who lands back is healed.
+ */
+export function BillingReconcile() {
+  const { pathname } = useLocation();
+  useReconcile(!BILLING_PAGE.test(pathname));
+  return null;
 }
