@@ -67,6 +67,16 @@ export interface BillingMethods {
   createBillingOrder: (data: BillingOrderCreateData) => Promise<BillingOrderRecord | null>;
   findBillingOrderByOrderId: (orderId: string) => Promise<BillingOrderRecord | null>;
   findBillingOrdersByUser: (userId: string) => Promise<BillingOrderRecord[]>;
+  /**
+   * One user's top-up orders still waiting on their grant (`pending`, or `confirmed` without a
+   * credit), created at or after `since`, newest first, at most `limit`. The reconcile pass reads
+   * these to settle a payment whose browser never came back to confirm it.
+   */
+  findUnsettledTopupOrders: (
+    userId: string,
+    since: Date,
+    limit: number,
+  ) => Promise<BillingOrderRecord[]>;
   /** Records the Toss payment key and moves `pending → confirmed`. Only a pending order confirms. */
   markBillingOrderConfirmed: (
     orderId: string,
@@ -214,6 +224,23 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
     const docs = await mongoose.models.BillingOrder.find({ userId })
       .sort({ createdAt: -1 })
       .limit(50)
+      .lean<IBillingOrder[]>();
+    return docs.map((doc) => toRecord(doc) as BillingOrderRecord);
+  }
+
+  async function findUnsettledTopupOrders(
+    userId: string,
+    since: Date,
+    limit: number,
+  ): Promise<BillingOrderRecord[]> {
+    const docs = await mongoose.models.BillingOrder.find({
+      userId,
+      kind: 'topup',
+      status: { $in: ['pending', 'confirmed'] },
+      createdAt: { $gte: since },
+    })
+      .sort({ createdAt: -1 })
+      .limit(limit)
       .lean<IBillingOrder[]>();
     return docs.map((doc) => toRecord(doc) as BillingOrderRecord);
   }
@@ -529,6 +556,7 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
     createBillingOrder,
     findBillingOrderByOrderId,
     findBillingOrdersByUser,
+    findUnsettledTopupOrders,
     markBillingOrderConfirmed,
     markBillingOrderCredited,
     markBillingOrderFailed,
