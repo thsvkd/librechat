@@ -10,7 +10,6 @@ import {
 type TestOrder = CreditableOrder & { paymentKey?: string | null };
 
 const pendingOrder: TestOrder = {
-  _id: '64a000000000000000000001',
   orderId: 'lc_order',
   userId: '64a0000000000000000000aa',
   credits: 900_000,

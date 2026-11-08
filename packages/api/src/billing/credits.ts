@@ -1,10 +1,9 @@
 import crypto from 'crypto';
 
 /** The confirmed-order view `grantCredits` needs; the caller loads it through a data-schemas
- *  method so no Mongoose type crosses this boundary. `orderId` is the merchant order id written
- *  to the ledger row; `_id` is the atomic-transition selector. */
+ *  method so no Mongoose type crosses this boundary. `orderId` is the merchant order id: the
+ *  atomic-transition selector and the id written to the ledger row. */
 export interface CreditableOrder {
-  _id: string;
   orderId: string;
   userId: string;
   credits: number;
@@ -19,7 +18,9 @@ export type GrantResult =
 
 export interface GrantCreditsDependencies {
   /** Atomic `confirmed → credited` transition (conditional findOneAndUpdate on
-   *  `{ _id, status: 'confirmed', creditedTxId: null }`). Resolves true when this call won. */
+   *  `{ orderId, status: 'confirmed', creditedTxId: null }`, keyed by the merchant order id).
+   *  The token must be a 24-hex ObjectId string, the `creditedTxId` column type. Resolves true
+   *  when this call won. */
   markCredited: (orderId: string, transactionId: string) => Promise<boolean>;
   /** The existing optimistic-concurrency balance update from data-schemas. */
   updateBalance: (args: { user: string; incrementValue: number }) => Promise<unknown>;
@@ -46,8 +47,8 @@ export function createGrantCredits(deps: GrantCreditsDependencies) {
       return { ok: false, code: 'order_not_confirmable' };
     }
 
-    const transactionId = crypto.randomUUID();
-    const won = await deps.markCredited(order._id, transactionId);
+    const transactionId = crypto.randomBytes(12).toString('hex');
+    const won = await deps.markCredited(order.orderId, transactionId);
     if (!won) {
       /** The transition guard already required `status: 'confirmed'`, so the winner credited
        *  the same amount. Success without touching the balance is the replay-safe answer. */

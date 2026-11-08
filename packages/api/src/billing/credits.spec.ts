@@ -4,7 +4,6 @@ type BalanceDoc = { tokenCredits: number };
 
 describe('createGrantCredits', () => {
   const baseOrder = {
-    _id: 'order1',
     orderId: 'lc_order1',
     userId: 'user1',
     credits: 900000,
@@ -39,7 +38,7 @@ describe('createGrantCredits', () => {
 
     expect(result).toMatchObject({ ok: true, credited: 900000 });
     expect(calls).toEqual([
-      ['markCredited', 'order1', expect.any(String)],
+      ['markCredited', 'lc_order1', expect.stringMatching(/^[0-9a-f]{24}$/)],
       ['updateBalance', 'user1', 900000],
     ]);
     expect(deps.recordTransaction).toHaveBeenCalledWith(
@@ -53,7 +52,7 @@ describe('createGrantCredits', () => {
     const result = await grant({ order: baseOrder as never });
 
     expect(result).toEqual({ ok: true, alreadyCredited: true });
-    expect(calls).toEqual([['markCredited', 'order1', expect.any(String)]]);
+    expect(calls).toEqual([['markCredited', 'lc_order1', expect.any(String)]]);
     expect(deps.updateBalance).not.toHaveBeenCalled();
   });
 
