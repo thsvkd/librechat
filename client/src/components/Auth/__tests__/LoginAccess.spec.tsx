@@ -126,6 +126,25 @@ it('does not sign straight back in on a new page load after an explicit logout',
   expect(screen.getAllByRole('form', { name: 'password sign-in' }).length).toBeGreaterThan(0);
 });
 
+it('does not send the user back through the OpenID redirect after an explicit logout', () => {
+  mockConfig = { ...mockConfig, ...openidAutoRedirect, accessLoginEnabled: true };
+  markAccessLoggedOut();
+  getDefaultStore().set(accessLoginSettledAtom, true);
+  renderLogin();
+
+  expect(mockAccessLogin).not.toHaveBeenCalled();
+  expect(screen.getByRole('form', { name: 'password sign-in' })).toBeInTheDocument();
+  expect(screen.queryByText('com_ui_redirecting_to_provider')).not.toBeInTheDocument();
+});
+
+it('keeps the OpenID redirect after a logout when Access sign-in is not offered', () => {
+  mockConfig = { ...mockConfig, ...openidAutoRedirect };
+  markAccessLoggedOut();
+  renderLogin();
+
+  expect(screen.getByText('com_ui_redirecting_to_provider')).toBeInTheDocument();
+});
+
 describe('with session storage unavailable', () => {
   /** Blocked site data: touching `sessionStorage` at all throws. */
   const original = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
