@@ -37,7 +37,10 @@ type BalanceLocals = {
 
 const balanceUpdateLocks = new Map<string, Promise<void>>();
 
-async function runBalanceUpdate(userId: string, task: () => Promise<void>): Promise<void> {
+/** Serializes read-modify-write balance work per user within this process, so two requests
+ *  (a login sync and a payment credit, say) cannot interleave their find/update pairs. Exported
+ *  for the billing wiring: credit paths must take the same lock, not invent a second one. */
+export async function runBalanceUpdate(userId: string, task: () => Promise<void>): Promise<void> {
   const previous = balanceUpdateLocks.get(userId) ?? Promise.resolve();
   const current = previous.catch(() => undefined).then(task);
   const tail = current.then(

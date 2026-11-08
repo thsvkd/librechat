@@ -44,6 +44,8 @@ const user = require('./user');
 const mcp = require('./mcp');
 const rum = require('./rum');
 const insights = require('./insights');
+const billing = require('./billing');
+const billingWebhook = require('./billingWebhook');
 
 module.exports = {
   pullRequests,
@@ -85,6 +87,8 @@ module.exports = {
   actions,
   presets,
   balance,
+  billing,
+  billingWebhook,
   messages,
   memories,
   endpoints,

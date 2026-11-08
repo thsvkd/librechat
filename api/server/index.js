@@ -28,6 +28,7 @@ const {
   performStartupChecks,
   handleJsonParseError,
   excludeRumBodyParser,
+  excludeBillingWebhookBodyParser,
   GenerationJobManager,
   QUERY_DEVTOOLS_HEADER,
   createStreamServices,
@@ -371,8 +372,11 @@ const startServer = async () => {
   app.use('/api/agents/chat', agentStartupIngressMiddleware);
   app.use(metricsMiddleware);
   app.use(noIndex);
-  app.use(excludeRumBodyParser(express.json({ limit: '3mb' })));
-  app.use(excludeRumBodyParser(express.urlencoded({ extended: true, limit: '3mb' })));
+  /* The Toss webhook needs the exact signed bytes, so both global parsers skip its path and the
+     webhook route applies its own express.raw after verifying the HMAC signature. */
+  const skipWebhook = (parser) => excludeRumBodyParser(excludeBillingWebhookBodyParser(parser));
+  app.use(skipWebhook(express.json({ limit: '3mb' })));
+  app.use(skipWebhook(express.urlencoded({ extended: true, limit: '3mb' })));
   app.use(handleJsonParseError);
 
   /**
@@ -435,6 +439,9 @@ const startServer = async () => {
   /* API Endpoints */
   app.use('/api/auth', preAuthTenantMiddleware, routes.auth);
   app.use('/api/insights', routes.insights);
+  /* Billing: webhook first (raw body, signature-gated inside), then the JWT order routes. */
+  app.use('/api/billing', routes.billingWebhook);
+  app.use('/api/billing', routes.billing);
   app.use('/api/admin', routes.adminAuth);
   app.use('/api/admin/config', routes.adminConfig);
   app.use('/api/admin/code-environments', routes.adminCodeEnvironments);

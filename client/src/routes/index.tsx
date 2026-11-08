@@ -8,6 +8,7 @@ import {
   TwoFactorSetupScreen,
   RequestPasswordReset,
 } from '~/components/Auth';
+import { BillingSuccess, BillingFail } from '~/components/Billing/BillingRedirect';
 import { OAuthSuccess, OAuthError } from '~/components/OAuth';
 import { AuthContextProvider } from '~/hooks/AuthContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
@@ -146,6 +147,15 @@ export const router = createBrowserRouter(
                 {
                   path: 'search',
                   element: <Search />,
+                },
+                {
+                  /* Toss payment-window redirects; the success page confirms and grants. */
+                  path: 'billing/success',
+                  element: <BillingSuccess />,
+                },
+                {
+                  path: 'billing/fail',
+                  element: <BillingFail />,
                 },
                 {
                   path: 'prompts',
