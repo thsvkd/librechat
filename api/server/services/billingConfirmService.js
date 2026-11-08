@@ -62,24 +62,24 @@ const refundCredits = createRefundCredits({
   },
 });
 
-const confirmPayment = createConfirmPayment({
+const confirmDeps = {
   toss: {
     confirmPayment: (args) => getTossClient().confirmPayment(args),
-    getPayment: (paymentKey) => getTossClient().getPayment(paymentKey),
+    getPaymentByOrderId: (orderId) => getTossClient().getPaymentByOrderId(orderId),
   },
   findOrderByOrderId: (orderId) => db.findBillingOrderByOrderId(orderId),
   markConfirmed: (orderId, paymentKey) => db.markBillingOrderConfirmed(orderId, paymentKey),
   markFailed: (orderId, failureCode) => db.markBillingOrderFailed(orderId, failureCode),
   grantCredits,
-});
+};
 
-/** Pull-based settlement of the caller's recent unsettled top-ups through the same confirm. */
+const confirmPayment = createConfirmPayment(confirmDeps);
+
+/** Pull-based settlement of the caller's recent unsettled top-ups on the same confirm machinery. */
 const reconcilePendingOrders = createReconcilePendingOrders({
-  toss: { getPaymentByOrderId: (orderId) => getTossClient().getPaymentByOrderId(orderId) },
+  ...confirmDeps,
   findUnsettledTopupOrders: (userId, since, limit) =>
     db.findUnsettledTopupOrders(userId, since, limit),
-  confirmPayment,
-  markFailed: (orderId, failureCode) => db.markBillingOrderFailed(orderId, failureCode),
 });
 
 module.exports = { confirmPayment, refundCredits, reconcilePendingOrders, getTossClient };

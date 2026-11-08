@@ -44,7 +44,7 @@ export type ConfirmOutcome =
 type TossClientRejection = 'rejected' | 'not_found' | 'unauthorized' | 'malformed_response';
 
 export interface ConfirmDependencies {
-  toss: TossClient;
+  toss: Pick<TossClient, 'confirmPayment'>;
   findOrderByOrderId: (orderId: string) => Promise<OrderView | null>;
   /** `pending → confirmed` with the payment key; must be idempotent for an already-confirmed row. */
   markConfirmed: (orderId: string, paymentKey: string) => Promise<OrderView | null>;
