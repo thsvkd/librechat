@@ -3259,6 +3259,44 @@ describe('System 1 configuration', () => {
   });
 });
 
+describe('Access sign-in configuration', () => {
+  const parse = (accessLogin: unknown) => configSchema.safeParse({ version: '1.0', accessLogin });
+
+  it('stays off unless it is configured and enabled', () => {
+    expect(configSchema.parse({ version: '1.0' }).accessLogin).toBeUndefined();
+    expect(configSchema.parse({ version: '1.0', accessLogin: {} }).accessLogin).toEqual({
+      enabled: false,
+      clockToleranceSeconds: 30,
+      jwksTimeoutMs: 5000,
+      jwksCacheTtlMs: 600_000,
+    });
+  });
+
+  it('takes the team domain and audience, as values or environment references', () => {
+    const accessLogin = {
+      enabled: true,
+      teamDomain: '${CF_ACCESS_TEAM_DOMAIN}',
+      audience: '${CF_ACCESS_AUD}',
+    };
+    expect(parse(accessLogin).success).toBe(true);
+  });
+
+  it.each([
+    ['an empty team domain', { teamDomain: '' }],
+    ['an empty audience', { audience: '' }],
+    ['a clock tolerance over five minutes', { clockToleranceSeconds: 301 }],
+    ['a key fetch budget under half a second', { jwksTimeoutMs: 499 }],
+    ['a key cache under a minute', { jwksCacheTtlMs: 59_999 }],
+    ['an unknown setting', { roles: ['ADMIN'] }],
+  ])('rejects %s', (_name, accessLogin) => {
+    expect(parse(accessLogin).success).toBe(false);
+  });
+
+  it('is a librechat.yaml-only section, since it decides whose assertion signs a user in', () => {
+    expect(BASE_ONLY_CONFIG_SECTIONS).toContain('accessLogin');
+  });
+});
+
 describe('agent recursion limits', () => {
   it.each(['recursionLimit', 'maxRecursionLimit'])(
     '%s takes a whole number of at least 1',

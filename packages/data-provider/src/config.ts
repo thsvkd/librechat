@@ -125,6 +125,8 @@ export const BASE_ONLY_CONFIG_SECTIONS = [
   'systemOne',
   /** Plan prices and credits decide what a card is charged; no stored override may change them. */
   'billing',
+  /** Its team domain and audience decide whose signed assertion signs a user in. */
+  'accessLogin',
 ] as const;
 /** Sections that may be stored in the tenant's base config document but must
  * not be overridden or tombstoned by role, group, or user config documents. */
@@ -3652,6 +3654,8 @@ export type TStartupConfig = {
   insightsEnabled?: boolean;
   /** Whether the System 1 decision page is configured and on. */
   systemOneEnabled?: boolean;
+  /** Whether sign-in from the Cloudflare Access assertion is configured; pre-login only. */
+  accessLoginEnabled?: boolean;
   /** Whether pull requests are active (on unless turned off, with a token and a repository scope);
    *  the header does not ask for a pull request without it. */
   pullRequestsEnabled?: boolean;
@@ -4493,6 +4497,28 @@ export const systemOneConfigSchema = z
 
 export type TSystemOneConfig = z.infer<typeof systemOneConfigSchema>;
 
+/** Sign-in from the Cloudflare Access assertion (`Cf-Access-Jwt-Assertion`) that the edge already
+ *  verified, so a user behind Access is not asked to log in twice. Off unless librechat.yaml turns
+ *  it on, and only an existing account can sign in this way. */
+export const accessLoginConfigSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    /** The Access team origin, `https://<team>.cloudflareaccess.com`, or a `${ENV_VAR}` reference.
+     *  It is the token's required issuer and where the signing keys are fetched from. */
+    teamDomain: z.string().trim().min(1).optional(),
+    /** The Access application's AUD tag, or a `${ENV_VAR}` reference. */
+    audience: z.string().trim().min(1).optional(),
+    /** Seconds of clock difference allowed when checking `exp` and `nbf`. */
+    clockToleranceSeconds: z.number().int().min(0).max(300).default(30),
+    /** Time budget for one fetch of the team's signing keys. */
+    jwksTimeoutMs: z.number().int().min(500).max(30_000).default(5000),
+    /** How long fetched signing keys are reused before they are fetched again. */
+    jwksCacheTtlMs: z.number().int().min(60_000).max(86_400_000).default(600_000),
+  })
+  .strict();
+
+export type TAccessLoginConfig = z.infer<typeof accessLoginConfigSchema>;
+
 export const configSchema = z.object({
   version: z.string(),
   telemetry: telemetrySchema.optional(),
@@ -4515,6 +4541,7 @@ export const configSchema = z.object({
     .strict()
     .optional(),
   systemOne: systemOneConfigSchema.optional(),
+  accessLogin: accessLoginConfigSchema.optional(),
   langfuse: langfuseConfigSchema.optional(),
   credentials: credentialsConfigSchema.optional(),
   memory: memorySchema.optional(),
