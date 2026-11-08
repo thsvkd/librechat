@@ -175,9 +175,21 @@ describe('verifyAccessJwt', () => {
     ['missing', undefined],
     ['empty', '  '],
     ['not a string', ['owner@example.com']],
+    ['a Kelvin-sign lookalike that lowercases onto admkin@', 'admKin@example.com'],
+    ['padded with whitespace', ' owner@example.com '],
+    ['carrying an inner space', 'owner @example.com'],
+    ['a fullwidth lookalike', 'ｏwner@example.com'],
   ])('refuses a token whose email is %s', async (_name, email) => {
     const { verify } = setup();
     await expect(verify(sign(key1, claims({ email })))).resolves.toEqual(failure('email'));
+  });
+
+  it('passes an upper-case ASCII email through unchanged for the case-insensitive lookup', async () => {
+    const { verify } = setup();
+    await expect(verify(sign(key1, claims({ email: 'OWNER@EXAMPLE.COM' })))).resolves.toEqual({
+      ok: true,
+      value: { email: 'OWNER@EXAMPLE.COM' },
+    });
   });
 });
 
@@ -210,14 +222,39 @@ describe('createAccessKeyStore', () => {
 
   it('refuses a key set larger than the cap', async () => {
     const { verify, server } = setup();
-    server.current = { keys: [], padding: 'x'.repeat(70 * 1024) };
+    server.current = { ...jwksOf(key1), padding: 'x'.repeat(70 * 1024) };
     await expect(verify(sign(key1))).rejects.toBeInstanceOf(AccessKeysUnavailableError);
   });
 
   it('ignores keys that are not RSA signing keys', async () => {
     const { verify, server } = setup();
-    const [jwk] = jwksOf(key1).keys;
-    server.current = { keys: [{ ...jwk, use: 'enc' }] };
-    await expect(verify(sign(key1))).resolves.toEqual(failure('unknown_key'));
+    const [good] = jwksOf(key1).keys;
+    const [encryption] = jwksOf(key2).keys;
+    server.current = { keys: [good, { ...encryption, use: 'enc' }] };
+    await expect(verify(sign(key2))).resolves.toEqual(failure('unknown_key'));
+    await expect(verify(sign(key1))).resolves.toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ['an empty key set', { keys: [] }],
+    ['only non-RSA keys', { keys: [{ kty: 'EC', crv: 'P-256', x: 'x', y: 'y', kid: 'kid-1' }] }],
+  ])('keeps the keys it holds when a refresh returns %s', async (_name, body) => {
+    const { verify, server, clock } = setup();
+    await expect(verify(sign(key1))).resolves.toMatchObject({ ok: true });
+
+    server.current = body;
+    clock.now += TTL_MS + 1;
+    const fresh = () => sign(key1, claims({ exp: clock.now / 1000 + 600 }));
+    await expect(verify(fresh())).resolves.toMatchObject({ ok: true });
+    expect(server.fetch).toHaveBeenCalledTimes(2);
+
+    await expect(verify(fresh())).resolves.toMatchObject({ ok: true });
+    expect(server.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats an empty first key set as unavailable rather than as no keys', async () => {
+    const { verify, server } = setup({ keys: [] });
+    await expect(verify(sign(key1))).rejects.toBeInstanceOf(AccessKeysUnavailableError);
+    expect(server.fetch).toHaveBeenCalledTimes(1);
   });
 });

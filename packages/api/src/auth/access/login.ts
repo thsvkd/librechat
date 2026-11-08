@@ -58,7 +58,14 @@ export function resolveAccessLogin(raw: unknown): AccessLoginResolution {
 
   const teamDomain = extractEnvVariable(loaded.data.teamDomain).trim().replace(/\/+$/, '');
   const url = URL.canParse(teamDomain) ? new URL(teamDomain) : null;
-  if (url == null || url.protocol !== 'https:' || url.origin !== teamDomain) {
+  /** The exact origin (so a mis-cased or decorated value fails closed) of a Cloudflare Access
+   *  team, never an arbitrary host the signing keys would be fetched from. */
+  if (
+    url == null ||
+    url.protocol !== 'https:' ||
+    url.origin !== teamDomain ||
+    !url.hostname.endsWith('.cloudflareaccess.com')
+  ) {
     return { ok: false, error: { code: 'bad_team_domain' } };
   }
 
@@ -193,6 +200,14 @@ export function createAccessLogin(deps: AccessLoginDependencies): AccessLoginHan
       const user = (await deps.findUser({ email }, USER_PROJECTION)) as AccessLoginUser | null;
       if (!user) {
         logger.warn('[AccessLogin] Refused an Access sign-in: no account has that email');
+        return refuse(res, 403, 'access_forbidden');
+      }
+      /** As `findOpenIDUser`: an email alone never opens an account another provider owns, and an
+       *  account that set up two-factor keeps it rather than being signed in past it. */
+      if (user.provider !== 'openid' || user.twoFactorEnabled === true) {
+        logger.warn(
+          `[AccessLogin] Refused an Access sign-in: account is not an OpenID account without two-factor [userId: ${user._id}]`,
+        );
         return refuse(res, 403, 'access_forbidden');
       }
 

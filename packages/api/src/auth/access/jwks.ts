@@ -110,6 +110,10 @@ export function createAccessKeyStore({
       throw new Error(`Access key fetch failed with status ${response.status}`);
     }
     const keys = parseKeys(JSON.parse(await readCapped(response, MAX_JWKS_BYTES)));
+    /** A set with no usable key is a failed refresh: it must not drop the keys already held. */
+    if (keys.size === 0) {
+      throw new Error('Access key set has no usable keys');
+    }
     return { keys, fetchedAt: now() };
   };
 

@@ -4504,7 +4504,10 @@ export const accessLoginConfigSchema = z
   .object({
     enabled: z.boolean().default(false),
     /** The Access team origin, `https://<team>.cloudflareaccess.com`, or a `${ENV_VAR}` reference.
-     *  It is the token's required issuer and where the signing keys are fetched from. */
+     *  It is the token's required issuer and where the signing keys are fetched from, so once the
+     *  reference is resolved anything but an exact lower-case `https://*.cloudflareaccess.com`
+     *  origin turns the feature off with a warning (checked then, not here, for the same reason
+     *  as `systemOne.baseURL`). */
     teamDomain: z.string().trim().min(1).optional(),
     /** The Access application's AUD tag, or a `${ENV_VAR}` reference. */
     audience: z.string().trim().min(1).optional(),
