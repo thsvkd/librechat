@@ -28,6 +28,8 @@ export enum QueryKeys {
   balance = 'balance',
   /* The caller's payment orders for the billing page */
   billingOrders = 'billingOrders',
+  /* The caller's recurring subscription */
+  billingSubscription = 'billingSubscription',
   endpoints = 'endpoints',
   tokenConfig = 'tokenConfig',
   reasoningCapabilities = 'reasoningCapabilities',
@@ -142,6 +144,9 @@ export enum MutationKeys {
   billingCreateOrder = 'billingCreateOrder',
   /** Exchanges a Toss paymentKey for granted credits */
   billingConfirmPayment = 'billingConfirmPayment',
+  /** Issues a billing key and charges the first subscription period */
+  billingStartSubscription = 'billingStartSubscription',
+  billingCancelSubscription = 'billingCancelSubscription',
   systemOneDecision = 'systemOneDecision',
   approveCodeSetup = 'approveCodeSetup',
   denyCodeSetup = 'denyCodeSetup',

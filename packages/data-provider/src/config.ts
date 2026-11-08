@@ -3465,12 +3465,16 @@ export type TBillingPlan = {
   kind: 'topup' | 'subscription';
   amountKrw: number;
   credits: number;
+  /** Renewal period of a subscription plan. */
+  periodDays?: number;
 };
 
 /** What the client needs to open a Toss payment window: the publishable key and nothing else. */
 export type TBillingStartupConfig = {
   clientKey: string;
   plans: TBillingPlan[];
+  /** Subscription plans renew by card (billing key) instead of selling as one-off orders. */
+  subscriptions?: boolean;
 };
 
 export const turnstileOptionsSchema = z
@@ -4028,10 +4032,23 @@ export const billingPlanSchema = z.object({
   periodDays: z.number().int().min(1).max(366).optional(),
 });
 
+/** Recurring card billing (Toss billing keys). Off by default: subscription plans are neither
+ *  offered nor renewed until an operator turns this on. */
+export const billingSubscriptionSchema = z.object({
+  enabled: z.boolean().optional().default(false),
+  /** How often the renewal runner looks for due subscriptions. */
+  renewalIntervalMinutes: z.number().int().min(1).max(1440).optional().default(60),
+  /** Failed charges allowed within a day before the subscription turns `past_due`. */
+  retryLimit: z.number().int().min(1).max(24).optional().default(3),
+  /** Days a `past_due` subscription keeps retrying before it is canceled. */
+  graceDays: z.number().int().min(0).max(60).optional().default(7),
+});
+
 export const billingSchema = z
   .object({
     enabled: z.boolean().optional().default(false),
     plans: z.array(billingPlanSchema).default([]),
+    subscription: billingSubscriptionSchema.optional(),
   })
   /** Duplicate plan ids would make order pricing ambiguous; refuse the config at load time. */
   .superRefine((billing, ctx) => {
@@ -4045,6 +4062,14 @@ export const billingSchema = z
         });
       }
       seen.add(plan.planId);
+      /* A renewal cannot be scheduled without a period, so enabled subscriptions require one. */
+      if (billing.subscription?.enabled && plan.kind === 'subscription' && !plan.periodDays) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['plans', index, 'periodDays'],
+          message: `Subscription plan ${plan.planId} needs periodDays`,
+        });
+      }
     }
   });
 

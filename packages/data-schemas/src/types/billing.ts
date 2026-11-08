@@ -50,7 +50,7 @@ export interface IBillingEvent extends Document {
 export const BILLING_EVENT_STATUSES = ['succeeded', 'failed'] as const;
 export type BillingEventStatus = (typeof BILLING_EVENT_STATUSES)[number];
 
-export const BILLING_SUB_STATUSES = ['active', 'canceled', 'expired'] as const;
+export const BILLING_SUB_STATUSES = ['active', 'past_due', 'canceled'] as const;
 export type BillingSubscriptionStatus = (typeof BILLING_SUB_STATUSES)[number];
 
 export interface IBillingSubscription extends Document {
@@ -58,15 +58,53 @@ export interface IBillingSubscription extends Document {
   customerKey: string;
   planId: string;
   status: BillingSubscriptionStatus;
-  billingAuthId?: string;
+  /** Opaque Toss billing key; `select: false`, read only by the charge paths. */
   billingKey?: string;
-  nextChargeAt?: Date;
-  lastChargedAt?: Date;
-  cancelAtPeriodEnd: boolean;
+  periodStart?: Date | null;
+  /** End of the paid period; the next renewal charges for the period starting here. */
+  periodEnd: Date;
+  /** When the runner should next try to charge (period end, or a retry time after a failure). */
+  nextChargeAt: Date;
+  /** Charge failures since the last success; part of the per-attempt order id. */
+  failCount: number;
+  /** When a `past_due` subscription gets canceled if no charge succeeds before it. */
+  graceUntil?: Date | null;
+  /** Runner claim: only the holder may charge until it expires. */
+  leaseUntil?: Date | null;
   tenantId?: string;
   createdAt: Date;
   updatedAt: Date;
 }
+
+/** A stored subscription as plain data. `billingKey` is present only on the charge-path reads
+ *  (`startBillingSubscription`, `claimDueBillingSubscription`). */
+export type BillingSubscriptionRecord = {
+  _id: string;
+  userId: string;
+  customerKey: string;
+  planId: string;
+  status: BillingSubscriptionStatus;
+  billingKey?: string;
+  periodStart?: Date | null;
+  periodEnd: Date;
+  nextChargeAt: Date;
+  failCount: number;
+  graceUntil?: Date | null;
+};
+
+/** Which charge attempt a settle belongs to; a settle that lost the race matches nothing. */
+export type BillingSubscriptionFence = { periodEnd: Date; failCount: number };
+
+export type BillingSubscriptionPatch = {
+  status?: BillingSubscriptionStatus;
+  periodStart?: Date;
+  periodEnd?: Date;
+  nextChargeAt?: Date;
+  failCount?: number;
+  graceUntil?: Date | null;
+  /** Drops the stored billing key (cancellation); nothing can charge the card afterwards. */
+  clearBillingKey?: boolean;
+};
 
 /** A stored order as plain data with a storage-neutral id (the shape methods return). */
 export type BillingOrderRecord = Omit<IBillingOrder, keyof Document> & {

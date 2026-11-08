@@ -1354,6 +1354,27 @@ export type TConfirmBillingPaymentResponse = {
   tokenCredits: number | null;
 };
 
+/** The caller's subscription as the server exposes it; the billing key never leaves the server. */
+export type TBillingSubscription = {
+  planId: string;
+  status: 'active' | 'past_due' | 'canceled';
+  periodStart: string | null;
+  periodEnd: string;
+  graceUntil: string | null;
+};
+
+/** `GET /api/billing/subscription`; `customerKey` is what the Toss billing-auth window needs. */
+export type TBillingSubscriptionResponse = {
+  subscription: TBillingSubscription | null;
+  customerKey: string;
+};
+
+export type TStartBillingSubscriptionRequest = {
+  planId: string;
+  authKey: string;
+  customerKey: string;
+};
+
 /* -------------------------------------------------------------------------- */
 /* Skill UI extensions (not yet persisted — phase 2 backend will fill these)  */
 /* -------------------------------------------------------------------------- */

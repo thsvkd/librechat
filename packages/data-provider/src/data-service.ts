@@ -375,6 +375,20 @@ export function confirmBillingPayment(payload: {
   return request.post(endpoints.billingConfirm(), payload);
 }
 
+export function getBillingSubscription(): Promise<t.TBillingSubscriptionResponse> {
+  return request.get(endpoints.billingSubscription());
+}
+
+export function startBillingSubscription(
+  payload: t.TStartBillingSubscriptionRequest,
+): Promise<{ subscription: t.TBillingSubscription }> {
+  return request.post(endpoints.billingSubscription(), payload);
+}
+
+export function cancelBillingSubscription(): Promise<{ subscription: t.TBillingSubscription }> {
+  return request.delete(endpoints.billingSubscription());
+}
+
 export const login = (payload: t.TLoginUser): Promise<t.TLoginResponse> => {
   return request.post(endpoints.login(), payload);
 };

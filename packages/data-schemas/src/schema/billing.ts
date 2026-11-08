@@ -143,8 +143,8 @@ const billingEventSchema: Schema<IBillingEvent> = new Schema<IBillingEvent>(
 
 /**
  * One card kept on file for a user, plus the subscription state it renews. `customerKey` is our
- * stable per-user identifier sent to Toss; billing keys are stored as-is because they are only
- * usable together with the server-side secret key.
+ * stable per-user identifier sent to Toss; the billing key is opaque, usable only with the
+ * server-side secret key, and excluded from every read that does not ask for it.
  */
 const billingSubscriptionSchema: Schema<IBillingSubscription> = new Schema<IBillingSubscription>(
   {
@@ -167,24 +167,36 @@ const billingSubscriptionSchema: Schema<IBillingSubscription> = new Schema<IBill
       type: String,
       enum: [...BILLING_SUB_STATUSES],
       default: 'active',
-      index: true,
-    },
-    billingAuthId: {
-      type: String,
     },
     billingKey: {
       type: String,
+      maxlength: 200,
+      select: false,
+    },
+    periodStart: {
+      type: Date,
+      default: null,
+    },
+    periodEnd: {
+      type: Date,
+      required: true,
     },
     nextChargeAt: {
       type: Date,
-      index: true,
+      required: true,
     },
-    lastChargedAt: {
+    failCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    graceUntil: {
       type: Date,
+      default: null,
     },
-    cancelAtPeriodEnd: {
-      type: Boolean,
-      default: false,
+    leaseUntil: {
+      type: Date,
+      default: null,
     },
     tenantId: {
       type: String,
@@ -193,5 +205,8 @@ const billingSubscriptionSchema: Schema<IBillingSubscription> = new Schema<IBill
   },
   { timestamps: true },
 );
+
+/** The renewal runner's scan: due, chargeable subscriptions. */
+billingSubscriptionSchema.index({ status: 1, nextChargeAt: 1 });
 
 export { billingOrderSchema, billingEventSchema, billingSubscriptionSchema };
