@@ -9,10 +9,13 @@ import { isUncertainFailure } from './toss';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LEASE_MS = 10 * 60 * 1000;
-/** Retry delay for an unanswered FIRST charge. The subscriber is waiting on a pending screen and
- *  Toss replays the settled answer for the same Idempotency-Key, so minutes, not the 8h renewal
- *  retry, is the right wait. */
+/** First retry delay for an unanswered FIRST charge. The subscriber is waiting on a pending screen
+ *  and Toss replays the settled answer for the same Idempotency-Key, so minutes, not the 8h
+ *  renewal retry, is the right first wait; later waits double with the time already waited. */
 const INITIAL_RETRY_MS = 5 * 60 * 1000;
+/** How long an unanswered first charge keeps retrying before it is parked for an operator: a day
+ *  outlasts an outage, and past it the order needs reconciling by hand, not more requests. */
+const INITIAL_RETRY_WINDOW_MS = DAY_MS;
 /** Upper bound on charges per runner tick, so one tick cannot run unbounded. */
 const RENEWAL_BATCH = 100;
 /** Charge states that are a definite "no money moved"; any other non-DONE state is unsettled. */
@@ -31,10 +34,10 @@ export interface SubscriptionRecord {
   billingKey?: string;
   periodStart?: Date | null;
   periodEnd: Date;
-  nextChargeAt: Date;
+  nextChargeAt: Date | null;
   failCount: number;
   graceUntil?: Date | null;
-  authKeyHash?: string;
+  authKeyHashes?: string[];
 }
 
 type SubscriptionFence = { periodEnd: Date; failCount: number };
@@ -42,7 +45,7 @@ type SubscriptionPatch = {
   status?: SubscriptionStatus;
   periodStart?: Date;
   periodEnd?: Date;
-  nextChargeAt?: Date;
+  nextChargeAt?: Date | null;
   failCount?: number;
   graceUntil?: Date | null;
   clearBillingKey?: boolean;
@@ -179,7 +182,7 @@ export type SubscribeOutcome =
 
 export type CancelOutcome =
   | { ok: true; subscription: SubscriptionView }
-  | { ok: false; code: 'not_subscribed' | 'renewal_in_progress' };
+  | { ok: false; code: 'not_subscribed' | 'renewal_in_progress' | 'subscription_pending' };
 
 export interface SubscriptionDependencies {
   toss: Pick<TossClient, 'issueBillingKey' | 'chargeBillingKey'>;
@@ -202,7 +205,8 @@ export interface SubscriptionDependencies {
     fence: SubscriptionFence,
     patch: SubscriptionPatch,
   ) => Promise<boolean>;
-  /** Null when nothing may be canceled now: no live row, or a charge holds the lease. */
+  /** Null when nothing may be canceled now: no live row, a charge holds the lease, or the first
+   *  charge is unsettled. */
   cancelSubscription: (userId: string, now: Date) => Promise<SubscriptionRecord | null>;
   /** Inserts a pending order; null when that orderId already exists (a replayed attempt). */
   createOrder: (data: {
@@ -317,12 +321,32 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
   async function chargeLeased(record: SubscriptionRecord, now: Date): Promise<ChargeOutcome> {
     const initial = record.periodStart == null;
     const fence = { periodEnd: record.periodEnd, failCount: record.failCount };
+    const orderId = subscriptionOrderId(record);
     const retryLater = async (): Promise<ChargeOutcome> => {
       /* Outcome unknown (or the secret key was refused): the same attempt later, with the same
          orderId and Idempotency-Key, so Toss replays its answer instead of charging again. It never
          counts toward past_due and never drops the key. */
+      if (!initial) {
+        await deps.settleSubscription(record._id, fence, {
+          nextChargeAt: new Date(now.getTime() + retryMs),
+        });
+        return { ok: false, code: 'toss_unavailable' };
+      }
+      /* A pending row keeps its start time as `periodEnd`, so this is the time since the first try. */
+      const waited = now.getTime() - record.periodEnd.getTime();
+      if (waited >= INITIAL_RETRY_WINDOW_MS) {
+        /* Parked, not canceled: the key and the pending order stay so Toss's real answer can still
+           be reconciled, and a second subscribe stays refused as `subscription_pending`. */
+        logger.error(
+          `[billing] Subscription ${record._id} first charge unresolved after a day; ` +
+            `retries stopped, reconcile order ${orderId} with Toss`,
+        );
+        await deps.settleSubscription(record._id, fence, { nextChargeAt: null });
+        return { ok: false, code: 'toss_unavailable' };
+      }
+      const delay = Math.min(retryMs, Math.max(INITIAL_RETRY_MS, waited));
       await deps.settleSubscription(record._id, fence, {
-        nextChargeAt: new Date(now.getTime() + (initial ? INITIAL_RETRY_MS : retryMs)),
+        nextChargeAt: new Date(now.getTime() + delay),
       });
       return { ok: false, code: 'toss_unavailable' };
     };
@@ -349,7 +373,6 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
       return { ok: false, code: 'charge_rejected' };
     }
 
-    const orderId = subscriptionOrderId(record);
     const order =
       (await deps.createOrder({
         userId: record.userId,
@@ -405,14 +428,12 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
       await grantPeriod(record.userId, orderId, plan.credits);
     }
 
-    /* A renewal keeps the schedule. The first charge, a recovery from past_due, or a renewal more
-       than a period late (the runner was down) starts the period now: missed periods are skipped,
-       never charged back to back. */
+    /* A renewal keeps the schedule only while it is within the one-day refusal-retry window; the
+       first charge, a recovery from past_due, or a later renewal (runner down, long outage) starts
+       the period now, so missed periods are skipped and two renewals never land close together. */
     const periodMs = plan.periodDays * DAY_MS;
     const keepSchedule =
-      !initial &&
-      record.status === 'active' &&
-      record.periodEnd.getTime() + periodMs > now.getTime();
+      !initial && record.status === 'active' && now.getTime() - record.periodEnd.getTime() < DAY_MS;
     const periodStart = keepSchedule ? record.periodEnd : now;
     const periodEnd = new Date(periodStart.getTime() + periodMs);
     await deps.settleSubscription(record._id, fence, {
@@ -460,7 +481,7 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
     }
     /* A replayed success URL carries an authKey this account already consumed. */
     const authKeyHash = hashAuthKey(args.authKey);
-    if (existing?.authKeyHash === authKeyHash) {
+    if (existing?.authKeyHashes?.includes(authKeyHash)) {
       return { ok: false, code: 'auth_key_reused' };
     }
 
@@ -494,7 +515,14 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
       leaseUntil: new Date(now.getTime() + LEASE_MS),
     });
     if (!record) {
-      return { ok: false, code: 'already_subscribed' };
+      /* Refused atomically: a live row, a lease, or (a concurrent post of) a consumed authKey. */
+      const current = await deps.findSubscription(args.userId);
+      return {
+        ok: false,
+        code: current?.authKeyHashes?.includes(authKeyHash)
+          ? 'auth_key_reused'
+          : 'already_subscribed',
+      };
     }
     return chargeLeased(record, now);
   }
@@ -530,12 +558,12 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
     const record = await deps.cancelSubscription(userId, clock());
     if (!record) {
       const existing = await deps.findSubscription(userId);
+      if (existing == null || existing.status === 'canceled') {
+        return { ok: false, code: 'not_subscribed' };
+      }
       return {
         ok: false,
-        code:
-          existing != null && existing.status !== 'canceled'
-            ? 'renewal_in_progress'
-            : 'not_subscribed',
+        code: existing.periodStart == null ? 'subscription_pending' : 'renewal_in_progress',
       };
     }
     return { ok: true, subscription: toSubscriptionView(record) };

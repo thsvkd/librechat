@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { createModels, createMethods } from '@librechat/data-schemas';
+import { logger, createModels, createMethods } from '@librechat/data-schemas';
 import type { TossClient } from './toss';
 import {
   createCustomerKey,
@@ -607,5 +607,135 @@ describe('subscription money-path regressions', () => {
     expect(await balanceOf(userId)).toBeUndefined();
     expect(await ledgerOf(userId)).toHaveLength(0);
     expect((await subscriptionOf(userId))?.status).toBe('canceled');
+  });
+
+  it('R1: a renewal 30.9 days late starts a fresh period instead of a near-burst second charge', async () => {
+    const { service, advance, clock, charges } = setup();
+    const { userId } = await newSubscriber(service);
+    advance(31 * DAY + 30.9 * DAY);
+
+    await expect(service.renewDue()).resolves.toEqual({ attempted: 1, charged: 1 });
+    expect((await subscriptionOf(userId))?.periodEnd).toEqual(
+      new Date(clock.now.getTime() + 31 * DAY),
+    );
+    advance(0.1 * DAY + 1000);
+    await expect(service.renewDue()).resolves.toEqual({ attempted: 0, charged: 0 });
+    expect(charges).toHaveLength(2);
+  });
+
+  it('R1: a renewal a few hours late keeps the schedule', async () => {
+    const { service, advance } = setup();
+    const { userId } = await newSubscriber(service);
+    const before = await subscriptionOf(userId);
+    advance(31 * DAY + 6 * HOUR);
+
+    await expect(service.renewDue()).resolves.toEqual({ attempted: 1, charged: 1 });
+    expect((await subscriptionOf(userId))?.periodEnd).toEqual(
+      new Date(before!.periodEnd.getTime() + 31 * DAY),
+    );
+  });
+
+  it('R5: a pending first charge cannot be canceled, keeps its key, and settles later', async () => {
+    const { service, advance, setMode, charges } = setup();
+    const userId = new mongoose.Types.ObjectId().toString();
+    setMode('network');
+    await subscribeAs(service, userId);
+    advance(60 * 1000);
+
+    await expect(service.cancel(userId)).resolves.toEqual({
+      ok: false,
+      code: 'subscription_pending',
+    });
+    expect(await subscriptionOf(userId)).toMatchObject({
+      status: 'active',
+      billingKey: 'bk_secret_auth_ok',
+    });
+
+    setMode('ok');
+    advance(10 * 60 * 1000);
+    await expect(service.renewDue()).resolves.toEqual({ attempted: 1, charged: 1 });
+    expect(charges).toHaveLength(1);
+    expect((await methods.findBillingOrdersByUser(userId)).map((o) => o.status)).toEqual([
+      'credited',
+    ]);
+  });
+
+  it('R5: an unanswered first charge backs off, then parks after a day with one alert', async () => {
+    const alert = jest.spyOn(logger, 'error').mockImplementation(() => logger);
+    const { service, advance, setMode, toss } = setup();
+    const userId = new mongoose.Types.ObjectId().toString();
+    setMode('malformed');
+    await subscribeAs(service, userId);
+
+    for (let tick = 0; tick < 3 * 24 * 12; tick++) {
+      advance(5 * 60 * 1000 + 1);
+      await service.renewDue();
+    }
+
+    const calls = (toss.chargeBillingKey as jest.Mock).mock.calls.length;
+    expect(calls).toBeLessThanOrEqual(12);
+    const parked = await subscriptionOf(userId);
+    expect(parked).toMatchObject({
+      status: 'active',
+      nextChargeAt: null,
+      billingKey: 'bk_secret_auth_ok',
+    });
+    expect((await methods.findBillingOrdersByUser(userId)).map((o) => o.status)).toEqual([
+      'pending',
+    ]);
+    const alerts = alert.mock.calls.filter(([message]) => String(message).includes('unresolved'));
+    expect(alerts).toHaveLength(1);
+    expect(JSON.stringify(alerts)).not.toContain('bk_secret');
+    await expect(subscribeAs(service, userId, 'auth_other')).resolves.toEqual({
+      ok: false,
+      code: 'subscription_pending',
+    });
+    await expect(service.cancel(userId)).resolves.toEqual({
+      ok: false,
+      code: 'subscription_pending',
+    });
+    alert.mockRestore();
+  });
+
+  it('REPLAY: a stalled second post of the same authKey is refused after a cancel', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { service, advance, charges, toss } = setup();
+    const issue = toss.issueBillingKey;
+    let issues = 0;
+    toss.issueBillingKey = async (args) => {
+      if (++issues === 1) {
+        await gate;
+      }
+      return issue(args);
+    };
+    const userId = new mongoose.Types.ObjectId().toString();
+
+    const stalled = subscribeAs(service, userId, 'same');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await expect(subscribeAs(service, userId, 'same')).resolves.toMatchObject({ ok: true });
+    advance(60 * 1000);
+    await expect(service.cancel(userId)).resolves.toMatchObject({ ok: true });
+    release();
+
+    await expect(stalled).resolves.toEqual({ ok: false, code: 'auth_key_reused' });
+    expect(charges).toHaveLength(1);
+    expect((await subscriptionOf(userId))?.status).toBe('canceled');
+  });
+
+  it('REPLAY: an older authKey is refused after later subscriptions', async () => {
+    const { service, advance, toss } = setup();
+    const userId = new mongoose.Types.ObjectId().toString();
+    for (const key of ['k1', 'k2']) {
+      await expect(subscribeAs(service, userId, key)).resolves.toMatchObject({ ok: true });
+      advance(60 * 1000);
+      await expect(service.cancel(userId)).resolves.toMatchObject({ ok: true });
+    }
+
+    await expect(subscribeAs(service, userId, 'k1')).resolves.toEqual({
+      ok: false,
+      code: 'auth_key_reused',
+    });
+    expect(toss.issueBillingKey).toHaveBeenCalledTimes(2);
   });
 });
