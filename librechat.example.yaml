@@ -568,12 +568,16 @@ registration:
 # System 1: a page (/system1) for asking an H2O decision service calibrated choice, yes/no
 # and score questions about a record. Only this file sets it, because the URL and key decide
 # where the server sends a request and which secret goes along. Off unless enabled.
+# The request to `baseURL` is SSRF-guarded like speech/OCR: a private or tailnet host must be
+# listed in `allowedAddresses` (host:port) to be reachable.
 # systemOne:
 #   enabled: true
 #   baseURL: 'http://127.0.0.1:8742' # root of the service's authenticated front door
 #   apiKey: '${H2O_API_KEY}' # sent as a bearer token; resolved from the environment per request
 #   timeoutMs: 30000 # how long one question may take (1000 to 120000)
 #   maxStateChars: 20000 # longest record, in characters, a request may carry
+#   allowedAddresses:
+#     - '203.0.113.10:8742'
 
 # Worker threads that hash passwords and auth tokens off the event loop.
 # passwordHashing:
