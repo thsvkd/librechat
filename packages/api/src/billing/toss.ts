@@ -31,6 +31,10 @@ export type TossGetResult =
   | { ok: true; status: string; amount: number; canceled: boolean }
   | { ok: false; code: TossFailureCode; status?: number };
 
+export type TossOrderLookupResult =
+  | { ok: true; status: string; paymentKey: string; totalAmount: number }
+  | { ok: false; code: TossFailureCode; status?: number };
+
 export type TossCancelResult =
   | { ok: true; status: string; canceledAmount: number }
   | { ok: false; code: TossFailureCode; status?: number };
@@ -48,6 +52,9 @@ export interface TossClient {
   }): Promise<TossConfirmResult>;
   /** Direct lookup used by the webhook path and reconciliation; keyed by paymentKey. */
   getPayment(paymentKey: string): Promise<TossGetResult>;
+  /** Lookup by merchant orderId, for an order whose browser never returned with a paymentKey.
+   *  An authenticated-but-unconfirmed payment answers `IN_PROGRESS`; an unknown one `not_found`. */
+  getPaymentByOrderId(orderId: string): Promise<TossOrderLookupResult>;
   /** Full or partial cancellation of a confirmed payment. The cancel reason is sent in the
    *  Toss-mandated `Cancel-Reason` header as a URL-encoded safe code, never free text. */
   cancelPayment(args: {
@@ -79,6 +86,7 @@ interface TossPaymentResponse {
   paymentKey?: unknown;
   orderId?: unknown;
   amount?: unknown;
+  totalAmount?: unknown;
   canceledAmount?: unknown;
   cancelableAmount?: unknown;
   canceledAt?: unknown;
@@ -208,6 +216,25 @@ export function createTossClient(deps: {
         amount: payment.amount,
         canceled: typeof payment?.canceledAt === 'string' || status === 'CANCELED',
       };
+    },
+
+    async getPaymentByOrderId(orderId) {
+      const result = await request(`/v1/payments/orders/${encodeURIComponent(orderId)}`, {
+        method: 'GET',
+      });
+      if (!result.ok) {
+        return result;
+      }
+      const payment = asPaymentResponse(result.json);
+      const status = typeof payment?.status === 'string' ? payment.status : '';
+      if (
+        !status ||
+        typeof payment?.paymentKey !== 'string' ||
+        typeof payment.totalAmount !== 'number'
+      ) {
+        return { ok: false, code: 'malformed_response' };
+      }
+      return { ok: true, status, paymentKey: payment.paymentKey, totalAmount: payment.totalAmount };
     },
 
     async cancelPayment({ paymentKey, cancelReason, cancelAmount }) {

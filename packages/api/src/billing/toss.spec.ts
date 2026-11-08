@@ -104,6 +104,64 @@ describe('createTossClient', () => {
     });
   });
 
+  it('looks a payment up by orderId and keeps only status, paymentKey and totalAmount', async () => {
+    /* The shape Toss returns for an authenticated payment nobody confirmed yet. */
+    const fetchImpl = jest.fn().mockResolvedValue(
+      jsonResponse({
+        mId: 'tvivarepublica',
+        status: 'IN_PROGRESS',
+        orderId: 'lc_o1',
+        paymentKey: 'pk_in_progress',
+        totalAmount: 5000,
+        balanceAmount: 5000,
+        requestedAt: '2026-11-08T10:00:00+09:00',
+        approvedAt: null,
+        card: { number: '43301234****123*' },
+      }),
+    );
+    const client = createTossClient({ secretKey, fetchImpl: fetchImpl as never });
+
+    const result = await client.getPaymentByOrderId('lc_o1/x');
+
+    expect(result).toEqual({
+      ok: true,
+      status: 'IN_PROGRESS',
+      paymentKey: 'pk_in_progress',
+      totalAmount: 5000,
+    });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://api.tosspayments.com/v1/payments/orders/lc_o1%2Fx');
+    expect(init.method).toBe('GET');
+    expect(init.headers.Authorization).toBe(
+      `Basic ${Buffer.from(`${secretKey}:`).toString('base64')}`,
+    );
+    expect(init.headers['Idempotency-Key']).toBeUndefined();
+  });
+
+  it('maps an unknown orderId to not_found and a key-less body to malformed', async () => {
+    const fetch404 = jest
+      .fn()
+      .mockResolvedValue(
+        jsonResponse(
+          { code: 'NOT_FOUND_PAYMENT', message: '존재하지 않는 결제 정보 입니다.' },
+          404,
+        ),
+      );
+    const missing = await createTossClient({
+      secretKey,
+      fetchImpl: fetch404 as never,
+    }).getPaymentByOrderId('lc_none');
+    expect(missing).toEqual({ ok: false, code: 'not_found', status: 404 });
+    expect(JSON.stringify(missing)).not.toContain('NOT_FOUND_PAYMENT');
+
+    const fetchKeyless = jest
+      .fn()
+      .mockResolvedValue(jsonResponse({ status: 'IN_PROGRESS', totalAmount: 5000 }));
+    await expect(
+      createTossClient({ secretKey, fetchImpl: fetchKeyless as never }).getPaymentByOrderId('o'),
+    ).resolves.toEqual({ ok: false, code: 'malformed_response' });
+  });
+
   it('refuses to parse a malformed success body into a grantable state', async () => {
     const fetchImpl = jest.fn().mockResolvedValue(jsonResponse({ unexpected: true }));
     const client = createTossClient({ secretKey, fetchImpl: fetchImpl as never });
