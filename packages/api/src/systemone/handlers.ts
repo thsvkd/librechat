@@ -1,14 +1,10 @@
 import { logger } from '@librechat/data-schemas';
-import {
-  extractEnvVariable,
-  systemOneConfigSchema,
-  systemOneRequestSchema,
-  systemOneResponseSchema,
-} from 'librechat-data-provider';
+import { systemOneRequestSchema, systemOneResponseSchema } from 'librechat-data-provider';
 import type { TSystemOneErrorCode } from 'librechat-data-provider';
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types';
 import { getSafeErrorMetadata } from '~/utils/errors';
+import { resolveSystemOne } from './config';
 
 type SystemOneHandlerDeps = {
   fetch: typeof globalThis.fetch;
@@ -46,13 +42,19 @@ export function createSystemOneHandler({ fetch }: SystemOneHandlerDeps) {
       res.status(401).json({ message: 'Authentication required' });
       return;
     }
-    /** The merged config is partial, so the schema supplies the defaults a missing field needs. */
-    const loaded = systemOneConfigSchema.safeParse(req.config?.systemOne ?? {});
-    const config = loaded.success ? loaded.data : undefined;
-    if (config?.enabled !== true || !config.baseURL) {
-      fail(res, 'disabled');
+    const resolution = resolveSystemOne(req.config?.systemOne);
+    if (!resolution.ok) {
+      if (resolution.error.code === 'disabled') {
+        fail(res, 'disabled');
+        return;
+      }
+      logger.warn(
+        `[SystemOne] Not usable: ${resolution.error.code} (check systemOne in librechat.yaml)`,
+      );
+      fail(res, 'unavailable');
       return;
     }
+    const config = resolution.value;
 
     const parsed = systemOneRequestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -64,22 +66,14 @@ export function createSystemOneHandler({ fetch }: SystemOneHandlerDeps) {
       return;
     }
 
-    const baseURL = extractEnvVariable(config.baseURL).replace(/\/+$/, '');
-    if (!URL.canParse(baseURL)) {
-      logger.warn('[SystemOne] systemOne.baseURL is not a URL once environment references resolve');
-      fail(res, 'unavailable');
-      return;
-    }
-
-    const apiKey = config.apiKey ? extractEnvVariable(config.apiKey) : undefined;
     try {
       /** `redirect: 'error'` keeps the bearer key from following a redirect to another host. */
-      const upstream = await fetch(`${baseURL}/v1/decisions`, {
+      const upstream = await fetch(`${config.baseURL}/v1/decisions`, {
         method: 'POST',
         redirect: 'error',
         headers: {
           'Content-Type': 'application/json',
-          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+          ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
         },
         body: JSON.stringify(parsed.data),
         signal: AbortSignal.timeout(config.timeoutMs),
