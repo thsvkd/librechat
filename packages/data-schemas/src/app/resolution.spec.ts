@@ -173,6 +173,22 @@ describe('mergeConfigOverrides', () => {
     expect(mergeConfigOverrides(base, configs).mcpAppSandbox).toEqual(base.mcpAppSandbox);
   });
 
+  it('keeps billing plans and prices at deployment scope', () => {
+    const plan = { planId: 'premium', kind: 'subscription', amountKrw: 9900, credits: 2_000_000 };
+    const base = { billing: { enabled: true, plans: [plan] } } as unknown as AppConfig;
+    const configs = [
+      fakeConfig({ billing: { plans: [{ ...plan, amountKrw: 1 }] } }, 10, ['billing.plans']),
+      fakeConfig(
+        { billing: { enabled: false } },
+        0,
+        ['billing.subscription'],
+        BASE_CONFIG_PRINCIPAL_ID,
+      ),
+    ];
+
+    expect(mergeConfigOverrides(base, configs).billing).toEqual(base.billing);
+  });
+
   it('keeps Turnstile on librechat.yaml whatever Base or a role stores or tombstones', () => {
     const base = { turnstileConfig: { siteKey: 'yaml-site-key' } } as unknown as AppConfig;
     const configs = [

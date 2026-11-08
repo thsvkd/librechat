@@ -471,3 +471,29 @@ describe('AppService custom endpoint parameters', () => {
     expect(written.endpoints?.custom?.[0]).toEqual(gateway);
   });
 });
+
+describe('AppService billing', () => {
+  const billing = {
+    enabled: true,
+    subscription: { enabled: true },
+    plans: [
+      {
+        planId: 'premium',
+        kind: 'subscription' as const,
+        amountKrw: 9900,
+        credits: 2_000_000,
+        periodDays: 31,
+      },
+    ],
+  };
+
+  it('serves the billing section, so plans written in librechat.yaml reach the payment code', async () => {
+    const appConfig = await AppService({ config: { billing } });
+    expect(appConfig.billing).toEqual(billing);
+  });
+
+  it('leaves billing unset when librechat.yaml has none', async () => {
+    const appConfig = await AppService({ config: { balance: { enabled: false } } });
+    expect(appConfig.billing).toBeUndefined();
+  });
+});
