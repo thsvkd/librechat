@@ -1,5 +1,13 @@
 import type { FilterQuery } from 'mongoose';
-import type { BillingOrderCreateData, BillingOrderRecord, IBillingOrder } from '~/types';
+import type {
+  IBillingOrder,
+  BillingOrderRecord,
+  IBillingSubscription,
+  BillingOrderCreateData,
+  BillingSubscriptionPatch,
+  BillingSubscriptionFence,
+  BillingSubscriptionRecord,
+} from '~/types';
 import { createIndexesWithRetry } from '~/utils/retry';
 
 function isDuplicateKeyError(error: unknown): boolean {
@@ -25,6 +33,30 @@ function toRecord(doc: IBillingOrder | null): BillingOrderRecord | null {
     recoveredTxId: doc.recoveredTxId?.toString() as unknown as BillingOrderRecord['recoveredTxId'],
   };
 }
+
+/** Plain view of a subscription row; `billingKey` survives only when the query selected it. */
+function toSubscriptionRecord(
+  doc: Partial<IBillingSubscription> | null,
+): BillingSubscriptionRecord | null {
+  if (!doc) {
+    return null;
+  }
+  return {
+    _id: String(doc._id),
+    userId: String(doc.userId),
+    customerKey: doc.customerKey as string,
+    planId: doc.planId as string,
+    status: doc.status as BillingSubscriptionRecord['status'],
+    ...(doc.billingKey != null ? { billingKey: doc.billingKey } : {}),
+    periodStart: doc.periodStart ?? null,
+    periodEnd: doc.periodEnd as Date,
+    nextChargeAt: doc.nextChargeAt as Date,
+    failCount: doc.failCount ?? 0,
+    graceUntil: doc.graceUntil ?? null,
+  };
+}
+
+const leaseFree = (now: Date) => ({ $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }] });
 
 export interface BillingMethods {
   /** Inserts a `pending` order. Returns null when the orderId already exists (client retry). */
@@ -82,20 +114,54 @@ export interface BillingMethods {
   }) => Promise<{ deletedCount: number }>;
   /** Releases a claimed eventId after processing failed, so the next redelivery retries. */
   deleteBillingEventByEventId: (eventId: string) => Promise<{ deletedCount: number }>;
+  /** The user's subscription without its billing key, or null when they never subscribed. */
+  findBillingSubscriptionByUser: (userId: string) => Promise<BillingSubscriptionRecord | null>;
+  /**
+   * (Re)starts the user's subscription with a freshly issued billing key, due now and leased to
+   * the caller for the first charge. Resolves null when the user already has an `active`
+   * subscription or a runner holds its lease, so two subscribe requests cannot both charge.
+   */
+  startBillingSubscription: (data: {
+    userId: string;
+    customerKey: string;
+    planId: string;
+    billingKey: string;
+    now: Date;
+    leaseUntil: Date;
+  }) => Promise<BillingSubscriptionRecord | null>;
+  /**
+   * The renewal fence: atomically leases one due `active`/`past_due` subscription whose lease is
+   * free, so concurrent runners each get a different row (or null). Includes the billing key.
+   */
+  claimDueBillingSubscription: (
+    now: Date,
+    leaseUntil: Date,
+  ) => Promise<BillingSubscriptionRecord | null>;
+  /**
+   * Applies the outcome of one charge attempt and releases the lease, only while the row is
+   * still on that attempt (`fence`) and not canceled. True when this call applied it.
+   */
+  settleBillingSubscription: (
+    id: string,
+    fence: BillingSubscriptionFence,
+    patch: BillingSubscriptionPatch,
+  ) => Promise<boolean>;
+  /** Cancels a live subscription and drops its billing key; null when there is none to cancel. */
+  cancelBillingSubscription: (userId: string) => Promise<BillingSubscriptionRecord | null>;
 }
 
 export function createBillingMethods(mongoose: typeof import('mongoose')): BillingMethods {
-  let indexPromise: Promise<unknown> | null = null;
-  function ensureIndexes(): Promise<unknown> {
-    if (!indexPromise) {
-      indexPromise = createIndexesWithRetry(mongoose.models.BillingOrder).catch(
-        (error: unknown) => {
-          indexPromise = null;
-          throw error;
-        },
-      );
+  const indexPromises = new Map<string, Promise<unknown>>();
+  function ensureIndexes(modelName = 'BillingOrder'): Promise<unknown> {
+    let promise = indexPromises.get(modelName);
+    if (!promise) {
+      promise = createIndexesWithRetry(mongoose.models[modelName]).catch((error: unknown) => {
+        indexPromises.delete(modelName);
+        throw error;
+      });
+      indexPromises.set(modelName, promise);
     }
-    return indexPromise;
+    return promise;
   }
 
   async function createBillingOrder(
@@ -285,7 +351,113 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
     return { deletedCount: result.deletedCount ?? 0 };
   }
 
+  async function findBillingSubscriptionByUser(
+    userId: string,
+  ): Promise<BillingSubscriptionRecord | null> {
+    const doc = await mongoose.models.BillingSubscription.findOne({
+      userId,
+    }).lean<IBillingSubscription>();
+    return toSubscriptionRecord(doc ?? null);
+  }
+
+  async function startBillingSubscription(data: {
+    userId: string;
+    customerKey: string;
+    planId: string;
+    billingKey: string;
+    now: Date;
+    leaseUntil: Date;
+  }): Promise<BillingSubscriptionRecord | null> {
+    /* The unique userId index turns "an active or leased row exists" into a duplicate-key upsert,
+       which is the refusal: the filter only matches a row this call may take over. */
+    await ensureIndexes('BillingSubscription');
+    try {
+      const doc = await mongoose.models.BillingSubscription.findOneAndUpdate(
+        { userId: data.userId, status: { $ne: 'active' }, ...leaseFree(data.now) },
+        {
+          $set: {
+            customerKey: data.customerKey,
+            planId: data.planId,
+            billingKey: data.billingKey,
+            status: 'active',
+            periodStart: null,
+            periodEnd: data.now,
+            nextChargeAt: data.now,
+            failCount: 0,
+            graceUntil: null,
+            leaseUntil: data.leaseUntil,
+          },
+        },
+        { upsert: true, new: true },
+      )
+        .select('+billingKey')
+        .lean<IBillingSubscription>();
+      return toSubscriptionRecord(doc ?? null);
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async function claimDueBillingSubscription(
+    now: Date,
+    leaseUntil: Date,
+  ): Promise<BillingSubscriptionRecord | null> {
+    const doc = await mongoose.models.BillingSubscription.findOneAndUpdate(
+      {
+        status: { $in: ['active', 'past_due'] },
+        nextChargeAt: { $lte: now },
+        billingKey: { $type: 'string' },
+        ...leaseFree(now),
+      },
+      { $set: { leaseUntil } },
+      { new: true, sort: { nextChargeAt: 1 } },
+    )
+      .select('+billingKey')
+      .lean<IBillingSubscription>();
+    return toSubscriptionRecord(doc ?? null);
+  }
+
+  async function settleBillingSubscription(
+    id: string,
+    fence: BillingSubscriptionFence,
+    patch: BillingSubscriptionPatch,
+  ): Promise<boolean> {
+    const { clearBillingKey, ...set } = patch;
+    const result = await mongoose.models.BillingSubscription.updateOne(
+      {
+        _id: id,
+        periodEnd: fence.periodEnd,
+        failCount: fence.failCount,
+        status: { $ne: 'canceled' },
+      },
+      {
+        $set: { ...set, leaseUntil: null },
+        ...(clearBillingKey ? { $unset: { billingKey: 1 } } : {}),
+      },
+    );
+    return result.modifiedCount > 0;
+  }
+
+  async function cancelBillingSubscription(
+    userId: string,
+  ): Promise<BillingSubscriptionRecord | null> {
+    const doc = await mongoose.models.BillingSubscription.findOneAndUpdate(
+      { userId, status: { $ne: 'canceled' } },
+      { $set: { status: 'canceled', leaseUntil: null }, $unset: { billingKey: 1 } },
+      { new: true },
+    ).lean<IBillingSubscription>();
+    return toSubscriptionRecord(doc ?? null);
+  }
+
   return {
+    findBillingSubscriptionByUser,
+    startBillingSubscription,
+    claimDueBillingSubscription,
+    settleBillingSubscription,
+    cancelBillingSubscription,
     createBillingOrder,
     findBillingOrderByOrderId,
     findBillingOrdersByUser,
