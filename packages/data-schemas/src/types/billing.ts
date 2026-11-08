@@ -71,6 +71,8 @@ export interface IBillingSubscription extends Document {
   graceUntil?: Date | null;
   /** Runner claim: only the holder may charge until it expires. */
   leaseUntil?: Date | null;
+  /** SHA-256 of the Toss `authKey` this key was issued from; refuses a replayed success URL. */
+  authKeyHash?: string;
   tenantId?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -90,6 +92,7 @@ export type BillingSubscriptionRecord = {
   nextChargeAt: Date;
   failCount: number;
   graceUntil?: Date | null;
+  authKeyHash?: string;
 };
 
 /** Which charge attempt a settle belongs to; a settle that lost the race matches nothing. */

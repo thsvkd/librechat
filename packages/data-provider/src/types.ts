@@ -1361,6 +1361,8 @@ export type TBillingSubscription = {
   periodStart: string | null;
   periodEnd: string;
   graceUntil: string | null;
+  /** The first charge has not settled yet; no period is paid for. */
+  pending: boolean;
 };
 
 /** `GET /api/billing/subscription`; `customerKey` is what the Toss billing-auth window needs. */

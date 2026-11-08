@@ -198,6 +198,9 @@ const billingSubscriptionSchema: Schema<IBillingSubscription> = new Schema<IBill
       type: Date,
       default: null,
     },
+    authKeyHash: {
+      type: String,
+    },
     tenantId: {
       type: String,
       index: true,
