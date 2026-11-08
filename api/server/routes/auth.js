@@ -41,6 +41,7 @@ const {
 } = require('~/server/controllers/auth/TwoFactorAuthController');
 const { logoutController } = require('~/server/controllers/auth/LogoutController');
 const { loginController } = require('~/server/controllers/auth/LoginController');
+const accessLogin = require('~/server/controllers/auth/AccessController');
 const { findBalanceByUser, upsertBalanceFields } = require('~/models');
 const { getAppConfig } = require('~/server/services/Config');
 const middleware = require('~/server/middleware');
@@ -79,6 +80,20 @@ router.post(
   ldapAuth ? middleware.requireLdapAuth : middleware.requireLocalAuth,
   setBalanceConfig,
   loginController,
+);
+/* Cloudflare Access assertion: inert (404) unless `accessLogin` is on in librechat.yaml */
+router.post(
+  '/access',
+  requirePreAuthTenantContext,
+  accessLogin.requireEnabled,
+  middleware.logHeaders,
+  middleware.requireSameOrigin,
+  middleware.loginLimiter,
+  middleware.checkBan,
+  accessLogin.authenticate,
+  middleware.checkBan,
+  setBalanceConfig,
+  accessLogin.issueSession,
 );
 router.post('/refresh', refreshController);
 router.post('/cloudfront/refresh', middleware.requireJwtAuth, (req, res) => {
