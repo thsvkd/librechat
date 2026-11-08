@@ -4453,6 +4453,8 @@ export const systemOneConfigSchema = z
     timeoutMs: z.number().int().min(1000).max(120_000).default(30_000),
     /** Longest record, in characters, a request may carry. */
     maxStateChars: z.number().int().min(1).max(200_000).default(20_000),
+    /** SSRF exemption list for a private decision service, the same contract as speech/OCR. */
+    allowedAddresses: allowedAddressesSchema,
   })
   .strict();
 
