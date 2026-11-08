@@ -354,6 +354,7 @@ router.get('/', async function (req, res) {
       ...getLangfuseSettingsAccess(canManageLangfuse),
       langfusePromptManageAccess,
       insightsEnabled: isEnabled(process.env.ENABLE_INSIGHTS),
+      systemOneEnabled: appConfig?.systemOne?.enabled === true && !!appConfig.systemOne.baseURL,
       /** Lets the client skip the pull request lookup entirely when the feature is off. */
       ...resolvePullRequestCapabilities(appConfig, process.env),
       compactionEnabled: appConfig?.summarization?.enabled !== false,

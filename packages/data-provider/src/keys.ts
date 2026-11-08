@@ -142,6 +142,7 @@ export enum MutationKeys {
   billingCreateOrder = 'billingCreateOrder',
   /** Exchanges a Toss paymentKey for granted credits */
   billingConfirmPayment = 'billingConfirmPayment',
+  systemOneDecision = 'systemOneDecision',
   approveCodeSetup = 'approveCodeSetup',
   denyCodeSetup = 'denyCodeSetup',
   resetToolApprovalGrants = 'resetToolApprovalGrants',
