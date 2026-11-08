@@ -8,7 +8,11 @@ import {
   TwoFactorSetupScreen,
   RequestPasswordReset,
 } from '~/components/Auth';
-import { BillingSuccess, BillingFail } from '~/components/Billing/BillingRedirect';
+import {
+  BillingFail,
+  BillingSuccess,
+  BillingSubscribeSuccess,
+} from '~/components/Billing/BillingRedirect';
 import { OAuthSuccess, OAuthError } from '~/components/OAuth';
 import { AuthContextProvider } from '~/hooks/AuthContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
@@ -161,6 +165,11 @@ export const router = createBrowserRouter(
                 {
                   path: 'billing/fail',
                   element: <BillingFail />,
+                },
+                {
+                  /* Toss billing-auth (card registration) redirect; starts the subscription. */
+                  path: 'billing/subscribe/success',
+                  element: <BillingSubscribeSuccess />,
                 },
                 {
                   path: 'prompts',

@@ -36,6 +36,7 @@ export function useSettingsContext(): SettingsContextValue {
 
   const balanceEnabled = startupConfig?.balance?.enabled === true;
   const billingEnabled = (startupConfig?.billing?.plans.length ?? 0) > 0;
+  const subscriptionsEnabled = billingEnabled && startupConfig?.billing?.subscriptions === true;
   const langfuseConnectionAccess = startupConfig?.langfuseConnectionAccess === true;
   const langfusePromptSyncAccess = startupConfig?.langfusePromptSyncAccess === true;
   const adminPanelURL = startupConfig?.adminPanelURL ?? '';
@@ -76,6 +77,7 @@ export function useSettingsContext(): SettingsContextValue {
     () => ({
       balanceEnabled,
       billingEnabled,
+      subscriptionsEnabled,
       hasAnyPersonalizationFeature,
       hasMemoryOptOut,
       hasStatefulCodeSessions,
@@ -105,6 +107,7 @@ export function useSettingsContext(): SettingsContextValue {
     [
       balanceEnabled,
       billingEnabled,
+      subscriptionsEnabled,
       hasAnyPersonalizationFeature,
       hasMemoryOptOut,
       hasStatefulCodeSessions,

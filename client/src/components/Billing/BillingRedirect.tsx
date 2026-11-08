@@ -3,7 +3,11 @@ import { QueryKeys } from 'librechat-data-provider';
 import { Button, Spinner } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useConfirmBillingPaymentMutation } from '~/data-provider';
+import type { TranslationKeys } from '~/hooks';
+import {
+  useConfirmBillingPaymentMutation,
+  useStartBillingSubscriptionMutation,
+} from '~/data-provider';
 import { readTossRedirect } from '~/utils/tossPayments';
 import { useLocalize } from '~/hooks';
 
@@ -77,6 +81,101 @@ export function BillingSuccess() {
             </h1>
             <p className="text-text-secondary text-sm">
               {localize('com_ui_billing_confirm_failed_body')}
+            </p>
+            <Button variant="ghost" onClick={() => navigate('/c/new', { replace: true })}>
+              {localize('com_ui_billing_back_to_chat')}
+            </Button>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+/** Stable server codes for a refused subscription start, mapped to actionable copy. */
+const subscribeErrorKeys: Record<string, TranslationKeys> = {
+  already_subscribed: 'com_ui_billing_subscription_error_already',
+  charge_rejected: 'com_ui_billing_subscription_error_charge',
+  billing_auth_rejected: 'com_ui_billing_subscription_error_auth',
+  toss_unavailable: 'com_ui_billing_subscription_error_unavailable',
+};
+
+function subscribeErrorKey(error: unknown): TranslationKeys {
+  const code = (error as { response?: { data?: { code?: unknown } } })?.response?.data?.code;
+  return (
+    (typeof code === 'string' ? subscribeErrorKeys[code] : undefined) ??
+    'com_ui_billing_subscription_error_generic'
+  );
+}
+
+/**
+ * Toss redirects here after card registration (`/billing/subscribe/success`) with `authKey` and
+ * `customerKey`; `planId` rides on the successUrl. The server issues the billing key, charges the
+ * first period and resets the credits; a refusal shows the mapped reason, never provider text.
+ */
+export function BillingSubscribeSuccess() {
+  const localize = useLocalize();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const startSubscription = useStartBillingSubscriptionMutation();
+  const [phase, setPhase] = useState<Phase>('confirming');
+  const [errorKey, setErrorKey] = useState<TranslationKeys>(
+    'com_ui_billing_subscription_error_generic',
+  );
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current) {
+      return;
+    }
+    started.current = true;
+    const planId = params.get('planId');
+    const authKey = params.get('authKey');
+    const customerKey = params.get('customerKey');
+    if (!planId || !authKey || !customerKey) {
+      setPhase('failed');
+      return;
+    }
+    startSubscription
+      .mutateAsync({ planId, authKey, customerKey })
+      .then(() => setPhase('done'))
+      .catch((error: unknown) => {
+        setErrorKey(subscribeErrorKey(error));
+        setPhase('failed');
+      });
+  }, [params, startSubscription]);
+
+  return (
+    <main className="bg-surface-primary flex min-h-screen items-center justify-center px-4">
+      <div className="border-border-light bg-surface-primary flex w-full max-w-sm flex-col items-center gap-4 rounded-xl border p-8 text-center shadow-lg">
+        {phase === 'confirming' && (
+          <>
+            <Spinner className="icon-md" />
+            <p className="text-text-secondary text-sm" aria-live="polite">
+              {localize('com_ui_billing_subscription_starting')}
+            </p>
+          </>
+        )}
+        {phase === 'done' && (
+          <>
+            <h1 className="text-text-primary text-lg font-semibold">
+              {localize('com_ui_billing_subscription_success')}
+            </h1>
+            <p className="text-text-secondary text-sm">
+              {localize('com_ui_billing_subscription_success_body')}
+            </p>
+            <Button onClick={() => navigate('/c/new', { replace: true })}>
+              {localize('com_ui_billing_back_to_chat')}
+            </Button>
+          </>
+        )}
+        {phase === 'failed' && (
+          <>
+            <h1 className="text-text-primary text-lg font-semibold">
+              {localize('com_ui_billing_subscription_failed_title')}
+            </h1>
+            <p className="text-text-secondary text-sm" role="alert">
+              {localize(errorKey)}
             </p>
             <Button variant="ghost" onClick={() => navigate('/c/new', { replace: true })}>
               {localize('com_ui_billing_back_to_chat')}

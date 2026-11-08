@@ -11,7 +11,7 @@ import {
 import type { TBillingPlan } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { useCreateBillingOrderMutation, useGetStartupConfig } from '~/data-provider';
-import { requestTossPayment } from '~/utils/tossPayments';
+import { billingRedirectUrl, requestTossPayment } from '~/utils/tossPayments';
 import { useAuthContext, useLocalize } from '~/hooks';
 
 const krw = new Intl.NumberFormat('ko-KR', {
@@ -21,13 +21,6 @@ const krw = new Intl.NumberFormat('ko-KR', {
 });
 
 const credits = new Intl.NumberFormat('ko-KR');
-
-/** Where Toss redirects the browser after the payment window; `/billing/success` confirms and
- *  grants, so the redirect pages (BillingRedirect) own that half, not this dialog. */
-function paymentRedirectPath(status: 'success' | 'fail'): string {
-  const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
-  return `${window.location.origin}${base}/billing/${status}`;
-}
 
 type PaymentState = 'idle' | 'starting' | 'paying';
 
@@ -53,7 +46,10 @@ export default function TopUpDialog({
   const [errorCode, setErrorCode] = useState<TranslationKeys | null>(null);
 
   const billing = startupConfig?.billing;
-  const plans: TBillingPlan[] = billing?.plans ?? [];
+  /* With recurring billing on, subscription plans renew through the Subscription panel instead. */
+  const plans: TBillingPlan[] = (billing?.plans ?? []).filter(
+    (plan) => !billing?.subscriptions || plan.kind === 'topup',
+  );
 
   const close = () => {
     setState('idle');
@@ -79,8 +75,8 @@ export default function TopUpDialog({
               : 'com_ui_billing_plan_topup',
           ),
           ...(user?.username ? { customerName: user.username } : {}),
-          successUrl: paymentRedirectPath('success'),
-          failUrl: paymentRedirectPath('fail'),
+          successUrl: billingRedirectUrl('success'),
+          failUrl: billingRedirectUrl('fail'),
         },
       });
       /* requestPayment navigates away on success; reaching here means the window closed without

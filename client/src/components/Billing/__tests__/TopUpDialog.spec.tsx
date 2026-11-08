@@ -12,6 +12,7 @@ jest.mock('~/data-provider', () => ({
 }));
 
 jest.mock('~/utils/tossPayments', () => ({
+  ...jest.requireActual('~/utils/tossPayments'),
   requestTossPayment: (args: unknown) => mockRequestPayment(args),
 }));
 
@@ -95,5 +96,13 @@ describe('TopUpDialog', () => {
     renderDialog();
 
     expect(screen.getByText('No plans are available right now.')).toBeInTheDocument();
+  });
+
+  it('leaves subscription plans to the Subscription panel when recurring billing is on', () => {
+    mockStartup.mockReturnValue({ billing: { ...billing, subscriptions: true } });
+    renderDialog();
+
+    expect(screen.getByText('₩5,000')).toBeInTheDocument();
+    expect(screen.queryByText('₩9,900')).not.toBeInTheDocument();
   });
 });

@@ -48,6 +48,7 @@ import { DeleteCache } from '../SettingsTabs/Data/DeleteCache';
 import { ManageFiles } from '../SettingsTabs/Data/ManageFiles';
 import { smoothStreamingAtom } from '~/store/smoothStreaming';
 import ChangeEmail from '../SettingsTabs/Account/ChangeEmail';
+import Subscription from '~/components/Billing/Subscription';
 import { RevokeKeys } from '../SettingsTabs/Data/RevokeKeys';
 import { ClearChats } from '../SettingsTabs/Data/ClearChats';
 import AdminPanel from '../SettingsTabs/General/AdminPanel';
@@ -865,6 +866,15 @@ export const registry: SettingEntry[] = [
     keywords: ['payment', 'toss', 'buy credits', 'charge', '결제', '충전'],
     show: (ctx) => ctx.billingEnabled,
     Component: TopUp,
+  },
+  {
+    id: 'subscription',
+    tab: ACCOUNT,
+    section: 'billing',
+    labelKey: 'com_ui_settings_label_subscription',
+    keywords: ['subscription', 'premium', 'card', 'renewal', '구독', '정기결제'],
+    show: (ctx) => ctx.subscriptionsEnabled,
+    Component: Subscription,
   },
   // Account · Danger zone
   {
