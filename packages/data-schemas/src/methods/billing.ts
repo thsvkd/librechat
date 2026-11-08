@@ -99,6 +99,8 @@ export interface BillingMethods {
    * The exactly-once recovery fence, mirroring `markBillingOrderCredited`: atomically claims
    * `recoveredTxId` only while it is still null, on a row that was actually credited. True for
    * the single winning caller; repeated or concurrent cancels see false and skip the clawback.
+   * "Credited" means `creditedTxId` is set, so a row a full cancel already moved to `canceled`
+   * still recovers.
    */
   claimBillingOrderRecovery: (orderId: string, recoveredTxId: string) => Promise<boolean>;
   /** Claims a webhook eventId; false when the event was already seen (duplicate delivery). */
@@ -308,10 +310,12 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
     orderId: string,
     recoveredTxId: string,
   ): Promise<boolean> {
-    /* The fence token arrives as a string id (a UUID from the refund flow); the column is an
-       ObjectId, so cast it here rather than widening the storage type. */
+    /* The fence token arrives as a 24-hex string id; the column is an ObjectId, so cast it here
+       rather than widening the storage type. "Was credited" is `creditedTxId` being set, not the
+       status: the refund flow records the cancel first, which moves a fully canceled row from
+       `credited` to `canceled` before this claim runs. */
     const doc = await mongoose.models.BillingOrder.findOneAndUpdate(
-      { orderId, status: 'credited', recoveredTxId: null },
+      { orderId, creditedTxId: { $ne: null }, recoveredTxId: null },
       { $set: { recoveredTxId: new mongoose.Types.ObjectId(recoveredTxId) } },
       { new: true },
     ).lean<IBillingOrder>();
