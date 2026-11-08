@@ -44,10 +44,12 @@ const user = require('./user');
 const mcp = require('./mcp');
 const rum = require('./rum');
 const insights = require('./insights');
+const systemOne = require('./systemone');
 
 module.exports = {
   pullRequests,
   insights,
+  systemOne,
   rum,
   mcp,
   auth,
