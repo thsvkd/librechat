@@ -33,7 +33,7 @@ function createApp() {
 function sign(rawBody, transmissionTime, key = SECURITY_KEY) {
   const signature = crypto
     .createHmac('sha256', key)
-    .update(`${transmissionTime}.${rawBody}`)
+    .update(`${rawBody}:${transmissionTime}`)
     .digest('base64');
   return `v1:${signature}`;
 }
