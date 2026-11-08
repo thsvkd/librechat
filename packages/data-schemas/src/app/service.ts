@@ -221,6 +221,7 @@ export const AppService = async (params?: {
     skillDeletion,
     webSearch,
     githubCompare: config.githubCompare,
+    systemOne: config.systemOne,
     timeouts: config.timeouts,
     mcpSettings,
     mcpAppSandbox,

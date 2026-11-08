@@ -46,10 +46,12 @@ const rum = require('./rum');
 const insights = require('./insights');
 const billing = require('./billing');
 const billingWebhook = require('./billingWebhook');
+const systemOne = require('./systemone');
 
 module.exports = {
   pullRequests,
   insights,
+  systemOne,
   rum,
   mcp,
   auth,

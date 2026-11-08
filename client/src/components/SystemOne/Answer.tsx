@@ -1,0 +1,65 @@
+import type { TSystemOneResponse } from 'librechat-data-provider';
+import { useLocalize } from '~/hooks';
+
+const percent = (value: number) => Math.round(value * 100);
+
+export default function Answer({ answer }: { answer: TSystemOneResponse }) {
+  const localize = useLocalize();
+  const yes = localize('com_ui_yes');
+  const no = localize('com_ui_no');
+
+  const headline = {
+    choice: answer.choice ?? '',
+    noul: (answer.noul ?? 0) >= 0.5 ? yes : no,
+    score: localize('com_system_one_score_value', { score: (answer.score ?? 0).toFixed(2) }),
+  }[answer.type];
+
+  const rows = Object.entries(answer.probabilities);
+  if (answer.type === 'choice') {
+    rows.sort(([, a], [, b]) => b - a);
+  }
+  const nameOf = (key: string) => {
+    if (answer.type === 'noul') {
+      return key === 'true' ? yes : no;
+    }
+    return answer.type === 'score' && answer.legend?.[key] ? answer.legend[key] : key;
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <p className="text-2xl font-semibold break-words">{headline}</p>
+        <p className="text-text-secondary text-sm">
+          {localize('com_system_one_confidence', { percent: percent(answer.confidence) })}
+        </p>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {rows.map(([key, value]) => (
+          <li
+            key={key}
+            className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_3rem] items-center gap-3 text-sm"
+          >
+            <span className="truncate" title={nameOf(key)}>
+              {nameOf(key)}
+            </span>
+            <div
+              className="bg-surface-tertiary h-2 overflow-hidden rounded-full"
+              aria-hidden="true"
+            >
+              <div className="bg-surface-submit h-full" style={{ width: `${percent(value)}%` }} />
+            </div>
+            <span className="text-text-secondary text-end tabular-nums">{percent(value)}%</span>
+          </li>
+        ))}
+      </ul>
+      {answer.latency_ms != null && (
+        <p className="text-text-secondary text-xs">
+          {localize('com_system_one_meta', {
+            tokens: answer.input_tokens ?? 0,
+            ms: Math.round(answer.latency_ms),
+          })}
+        </p>
+      )}
+    </div>
+  );
+}

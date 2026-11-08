@@ -273,6 +273,7 @@ describe('GET /api/config', () => {
       expect(response.body).not.toHaveProperty('sharePointPickerSharePointScope');
       expect(response.body).not.toHaveProperty('conversationImportMaxFileSize');
       expect(response.body).not.toHaveProperty('insightsEnabled');
+      expect(response.body).not.toHaveProperty('systemOneEnabled');
       expect(response.body).not.toHaveProperty('pullRequestsEnabled');
       expect(response.body).not.toHaveProperty('pullRequestsBatchVersion');
       expect(response.body).not.toHaveProperty('mcpApps');
@@ -482,6 +483,23 @@ describe('GET /api/config', () => {
       const anonymous = await request(createApp()).get('/api/config');
       expect(anonymous.statusCode).toBe(200);
       expect(anonymous.body).not.toHaveProperty('ragEnabled');
+    });
+
+    it('turns System 1 on only when it is enabled with a service address, and never serves them', async () => {
+      const systemOne = { enabled: true, baseURL: 'http://127.0.0.1:8742', apiKey: 'secret-key' };
+      const app = createApp(mockUser);
+      const flag = async (config) => {
+        mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, systemOne: config });
+        const response = await request(app).get('/api/config');
+        expect(response.statusCode).toBe(200);
+        expect(JSON.stringify(response.body)).not.toMatch(/secret-key|127\.0\.0\.1:8742/);
+        return response.body.systemOneEnabled;
+      };
+
+      expect(await flag(systemOne)).toBe(true);
+      expect(await flag({ ...systemOne, enabled: false })).toBe(false);
+      expect(await flag({ ...systemOne, baseURL: undefined })).toBe(false);
+      expect(await flag(undefined)).toBe(false);
     });
 
     it('drops a policy link that would run script and keeps the rest of the interface', async () => {

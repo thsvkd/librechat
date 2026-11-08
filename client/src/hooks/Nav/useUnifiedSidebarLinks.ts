@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, MessagesSquare } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { BarChart3, MessagesSquare, Zap } from 'lucide-react';
 import { useUserKeyQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
 import type { TEndpointsConfig } from 'librechat-data-provider';
@@ -29,6 +29,7 @@ export default function useUnifiedSidebarLinks() {
     [startupConfig],
   );
   const insightsFeatureEnabled = startupConfig?.insightsEnabled === true;
+  const systemOneEnabled = startupConfig?.systemOneEnabled === true;
   const isInsightsRoute = location.pathname.startsWith('/insights');
   const { data: insightsAccess, isLoading: isInsightsAccessLoading } = useInsightsAccessQuery(
     user?.id,
@@ -72,11 +73,27 @@ export default function useUnifiedSidebarLinks() {
       Component: ConversationsSection,
     };
 
+    const systemOneLinks: NavLink[] = systemOneEnabled
+      ? [
+          {
+            title: 'com_system_one_navigation',
+            label: '',
+            icon: Zap,
+            id: 'system-one',
+            onClick: () => {
+              if (!location.pathname.startsWith('/system1')) {
+                navigate('/system1');
+              }
+            },
+          },
+        ]
+      : [];
+
     if (
       !insightsFeatureEnabled ||
       (!isInsightsRoute && !isInsightsAccessLoading && insightsAccess?.access !== true)
     ) {
-      return [conversationLink, ...sideNavLinks];
+      return [conversationLink, ...sideNavLinks, ...systemOneLinks];
     }
 
     const insightsLink: NavLink = {
@@ -95,8 +112,9 @@ export default function useUnifiedSidebarLinks() {
     const nextLinks = [...sideNavLinks];
     nextLinks.splice(mcpIndex >= 0 ? mcpIndex + 1 : nextLinks.length, 0, insightsLink);
 
-    return [conversationLink, ...nextLinks];
+    return [conversationLink, ...nextLinks, ...systemOneLinks];
   }, [
+    systemOneEnabled,
     insightsAccess?.access,
     insightsFeatureEnabled,
     isInsightsAccessLoading,
