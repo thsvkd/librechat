@@ -22,6 +22,9 @@ export interface GrantCreditsDependencies {
    *  The token must be a 24-hex ObjectId string, the `creditedTxId` column type. Resolves true
    *  when this call won. */
   markCredited: (orderId: string, transactionId: string) => Promise<boolean>;
+  /** Undoes this caller's fence (`credited → confirmed`) only while the row still carries
+   *  `transactionId`; called when the balance write failed, so a retry can credit. */
+  releaseCredit: (orderId: string, transactionId: string) => Promise<unknown>;
   /** The existing optimistic-concurrency balance update from data-schemas. */
   updateBalance: (args: { user: string; incrementValue: number }) => Promise<unknown>;
   /** The ledger row is the audit trail from credits to payment. `rate: 1` pins tokenValue to
@@ -37,9 +40,9 @@ export interface GrantCreditsDependencies {
 /**
  * Credits a confirmed order exactly once. The atomic transition runs BEFORE the balance write,
  * so a confirm/webhook race leaves exactly one writer; every other caller sees `alreadyCredited`
- * and returns success without touching the balance. A balance failure propagates — the order
- * stays `credited` with its transaction id, and the retry path (webhook re-delivery) must
- * reconcile it; silently returning success on a failed credit is what double-spends money.
+ * and returns success without touching the balance. A balance failure releases the fence (back to
+ * `confirmed`) and propagates, so a later confirm or reconcile credits the order once; silently
+ * returning success on a failed credit is what loses or double-spends money.
  */
 export function createGrantCredits(deps: GrantCreditsDependencies) {
   return async function grantCredits({ order }: { order: CreditableOrder }): Promise<GrantResult> {
@@ -55,7 +58,14 @@ export function createGrantCredits(deps: GrantCreditsDependencies) {
       return { ok: true, alreadyCredited: true };
     }
 
-    await deps.updateBalance({ user: order.userId, incrementValue: order.credits });
+    try {
+      await deps.updateBalance({ user: order.userId, incrementValue: order.credits });
+    } catch (error) {
+      /* Residual window: a balance write that landed but lost its ack is released too, and the
+         retry credits a second time. A failed ledger row below is not released: the balance moved. */
+      await deps.releaseCredit(order.orderId, transactionId);
+      throw error;
+    }
     await deps.recordTransaction({
       user: order.userId,
       credits: order.credits,

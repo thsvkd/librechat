@@ -27,6 +27,7 @@ describe('createGrantCredits', () => {
           },
         ),
         recordTransaction: jest.fn(async () => undefined),
+        releaseCredit: jest.fn(async () => true),
       },
     };
   };
@@ -66,6 +67,7 @@ describe('createGrantCredits', () => {
         .mockResolvedValueOnce(true), // re-read finds our own winner state is not ours
       updateBalance,
       recordTransaction: jest.fn().mockResolvedValue('tx1'),
+      releaseCredit: jest.fn(),
     });
 
     const result = await grant({ order: baseOrder as never });
@@ -83,12 +85,16 @@ describe('createGrantCredits', () => {
     expect(deps.markCredited).not.toHaveBeenCalled();
   });
 
-  it('surfaces a balance failure as an operational error, not a silent success', async () => {
+  it('surfaces a balance failure as an operational error after releasing its own fence', async () => {
+    const markCredited = jest.fn().mockResolvedValue(true);
+    const releaseCredit = jest.fn().mockResolvedValue(true);
     const grant = createGrantCredits({
-      markCredited: jest.fn().mockResolvedValue(true),
+      markCredited,
       updateBalance: jest.fn().mockRejectedValue(new Error('mongo down')),
       recordTransaction: jest.fn(),
+      releaseCredit,
     });
     await expect(grant({ order: baseOrder as never })).rejects.toThrow('mongo down');
+    expect(releaseCredit).toHaveBeenCalledWith('lc_order1', markCredited.mock.calls[0][1]);
   });
 });

@@ -22,6 +22,7 @@ function getTossClient() {
 
 const grantCredits = createGrantCredits({
   markCredited: (orderId, transactionId) => db.markBillingOrderCredited(orderId, transactionId),
+  releaseCredit: (orderId, transactionId) => db.releaseBillingOrderCredit(orderId, transactionId),
   updateBalance: ({ user, incrementValue }) => db.updateBalance({ user, incrementValue }),
   recordTransaction: async ({ user, credits, orderId }) => {
     /* Ledger row only: the balance increment is grantCredits' own step, so `balance` stays
