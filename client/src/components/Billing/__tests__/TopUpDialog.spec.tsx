@@ -5,10 +5,12 @@ import TopUpDialog from '../TopUpDialog';
 const mockStartup = jest.fn();
 const mockCreateOrder = jest.fn();
 const mockRequestPayment = jest.fn();
+const mockSubscription = jest.fn(() => ({ data: undefined as unknown }));
 
 jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => ({ data: mockStartup() }),
   useCreateBillingOrderMutation: () => ({ mutateAsync: (args: unknown) => mockCreateOrder(args) }),
+  useGetBillingSubscriptionQuery: () => mockSubscription(),
 }));
 
 jest.mock('~/utils/tossPayments', () => ({
@@ -104,5 +106,25 @@ describe('TopUpDialog', () => {
 
     expect(screen.getByText('₩5,000')).toBeInTheDocument();
     expect(screen.queryByText('₩9,900')).not.toBeInTheDocument();
+  });
+
+  it('warns an active subscriber that renewals replace bought credits', () => {
+    mockStartup.mockReturnValue({ billing: { ...billing, subscriptions: true } });
+    mockSubscription.mockReturnValue({
+      data: { subscription: { status: 'active' }, customerKey: 'c' },
+    });
+    renderDialog();
+
+    expect(screen.getByRole('note')).toHaveTextContent('your next renewal replaces your balance');
+  });
+
+  it('shows no subscriber notice to someone without a live subscription', () => {
+    mockStartup.mockReturnValue({ billing: { ...billing, subscriptions: true } });
+    mockSubscription.mockReturnValue({
+      data: { subscription: { status: 'canceled' }, customerKey: 'c' },
+    });
+    renderDialog();
+
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 });

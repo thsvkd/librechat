@@ -43,6 +43,7 @@ const active: TBillingSubscription = {
   periodStart: '2026-11-08T00:00:00.000Z',
   periodEnd: '2026-12-09T00:00:00.000Z',
   graceUntil: null,
+  pending: false,
 };
 
 function loaded(subscription: TBillingSubscription | null) {
@@ -148,5 +149,38 @@ describe('Subscription', () => {
     render(<Subscription />);
     expect(screen.getByText(/Your subscription is canceled/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Subscribe' })).toBeInTheDocument();
+  });
+
+  it('discloses before subscribing that renewals replace the balance, top-ups included', () => {
+    mockSubscriptionQuery.mockReturnValue(loaded(null));
+    render(<Subscription />);
+
+    const notice = screen.getByText(/Unused credits, including purchased top-ups, do not carry/);
+    expect(screen.getByRole('button', { name: 'Subscribe' })).toHaveAttribute(
+      'aria-describedby',
+      notice.id,
+    );
+  });
+
+  it('shows a pending first payment instead of a renewal date', () => {
+    mockSubscriptionQuery.mockReturnValue(loaded({ ...active, periodStart: null, pending: true }));
+    render(<Subscription />);
+
+    expect(screen.getByText(/Your first payment is being confirmed/)).toBeInTheDocument();
+    expect(screen.queryByText(/renews on/)).not.toBeInTheDocument();
+  });
+
+  it('asks to retry in a moment when a renewal holds the subscription', () => {
+    mockSubscriptionQuery.mockReturnValue(loaded(active));
+    mockCancel.mockImplementation((_vars, options: { onError: (error: unknown) => void }) =>
+      options.onError({ response: { data: { code: 'renewal_in_progress' } } }),
+    );
+    render(<Subscription />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+    const group = screen.getByRole('group', { name: 'Cancel subscription' });
+    fireEvent.click(group.querySelector('button') as HTMLButtonElement);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Try again in a moment.');
   });
 });
