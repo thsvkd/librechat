@@ -189,6 +189,30 @@ describe('mergeConfigOverrides', () => {
     expect(mergeConfigOverrides(base, configs).billing).toEqual(base.billing);
   });
 
+  it('keeps the Access sign-in issuer and audience at deployment scope', () => {
+    const accessLogin = {
+      enabled: true,
+      teamDomain: 'https://team.cloudflareaccess.com',
+      audience: 'yaml-aud',
+    };
+    const base = { accessLogin } as unknown as AppConfig;
+    const configs = [
+      fakeConfig(
+        { accessLogin: { teamDomain: 'https://evil.cloudflareaccess.com', audience: 'role-aud' } },
+        10,
+        ['accessLogin.enabled'],
+      ),
+      fakeConfig(
+        { accessLogin: { audience: 'base-aud' } },
+        0,
+        ['accessLogin.teamDomain'],
+        BASE_CONFIG_PRINCIPAL_ID,
+      ),
+    ];
+
+    expect(mergeConfigOverrides(base, configs).accessLogin).toEqual(accessLogin);
+  });
+
   it('keeps Turnstile on librechat.yaml whatever Base or a role stores or tombstones', () => {
     const base = { turnstileConfig: { siteKey: 'yaml-site-key' } } as unknown as AppConfig;
     const configs = [

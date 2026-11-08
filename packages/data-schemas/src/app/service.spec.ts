@@ -497,3 +497,20 @@ describe('AppService billing', () => {
     expect(appConfig.billing).toBeUndefined();
   });
 });
+
+describe('AppService accessLogin', () => {
+  it('serves the accessLogin section, so the sign-in route reads what librechat.yaml set', async () => {
+    const accessLogin = {
+      enabled: true,
+      teamDomain: 'https://team.cloudflareaccess.com',
+      audience: 'aud-tag',
+    };
+    const appConfig = await AppService({ config: { accessLogin } });
+    expect(appConfig.accessLogin).toEqual(accessLogin);
+  });
+
+  it('leaves accessLogin unset when librechat.yaml has none', async () => {
+    const appConfig = await AppService({ config: {} });
+    expect(appConfig.accessLogin).toBeUndefined();
+  });
+});
