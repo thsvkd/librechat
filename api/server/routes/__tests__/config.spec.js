@@ -502,6 +502,30 @@ describe('GET /api/config', () => {
       expect(await flag(undefined)).toBe(false);
     });
 
+    it('keeps System 1 off while its address or key reference has no value', async () => {
+      const app = createApp(mockUser);
+      const base = { enabled: true, baseURL: '${SYSTEM_ONE_ROUTE_URL}', apiKey: 'k' };
+      const flag = async (config) => {
+        mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, systemOne: config });
+        return (await request(app).get('/api/config')).body.systemOneEnabled;
+      };
+
+      expect(await flag(base)).toBe(false);
+      expect(
+        await flag({
+          ...base,
+          baseURL: 'http://127.0.0.1:8742',
+          apiKey: '${SYSTEM_ONE_ROUTE_KEY}',
+        }),
+      ).toBe(false);
+      process.env.SYSTEM_ONE_ROUTE_URL = 'http://127.0.0.1:8742';
+      try {
+        expect(await flag(base)).toBe(true);
+      } finally {
+        delete process.env.SYSTEM_ONE_ROUTE_URL;
+      }
+    });
+
     it('drops a policy link that would run script and keeps the rest of the interface', async () => {
       mockGetAppConfig.mockResolvedValue({
         ...baseAppConfig,

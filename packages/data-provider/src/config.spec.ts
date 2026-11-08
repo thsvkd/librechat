@@ -3239,8 +3239,12 @@ describe('System 1 configuration', () => {
     expect(configSchema.parse({ version: '1.0', systemOne }).systemOne).toEqual(systemOne);
   });
 
+  it('accepts an environment reference as the address, to be resolved on each request', () => {
+    expect(parse({ enabled: true, baseURL: '${H2O_BASE_URL}' }).success).toBe(true);
+  });
+
   it.each([
-    ['a baseURL that is not a URL', { baseURL: 'not a url' }],
+    ['an empty baseURL', { baseURL: '' }],
     ['a timeout under one second', { timeoutMs: 999 }],
     ['a timeout over two minutes', { timeoutMs: 120_001 }],
     ['a record limit of zero', { maxStateChars: 0 }],
