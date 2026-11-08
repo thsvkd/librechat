@@ -13,6 +13,8 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 
 const TEAM = 'https://team.cloudflareaccess.com';
 const AUD = 'a'.repeat(64);
+/** Above the few requests the other tests send from the default address. */
+const LOGIN_MAX = 6;
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const jwks = { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'kid-1', alg: 'RS256' }] };
 
@@ -55,7 +57,9 @@ function buildApp() {
   /** checkBan assigns `req.ip`; Express 5 defines it as a getter, which only Babel's strict mode
    *  turns into a throw. An own writable property keeps the real ban check running here. */
   app.use((req, _res, next) => {
-    Object.defineProperty(req, 'ip', { value: req.ip, writable: true, configurable: true });
+    /** `x-test-ip` gives the rate-limit test its own client address. */
+    const ip = req.get('x-test-ip') ?? req.ip;
+    Object.defineProperty(req, 'ip', { value: ip, writable: true, configurable: true });
     next();
   });
   app.use('/api/auth', api.preAuthTenantMiddleware, require('../auth'));
@@ -87,7 +91,7 @@ describe('POST /api/auth/access', () => {
 
   beforeAll(async () => {
     process.env.CONFIG_PATH = configPath;
-    process.env.LOGIN_MAX = '1000';
+    process.env.LOGIN_MAX = String(LOGIN_MAX);
     process.env.DOMAIN_CLIENT = 'http://localhost:3080';
     process.env.DOMAIN_SERVER = 'http://localhost:3080';
     delete process.env.OPENID_REUSE_TOKENS;
@@ -196,6 +200,25 @@ describe('POST /api/auth/access', () => {
     expect(res.status).toBe(403);
     expect(mockKeyFetch).not.toHaveBeenCalled();
     expect(await mongoose.models.Session.countDocuments()).toBe(0);
+  });
+
+  it('refuses a cross-site fetch before verifying anything', async () => {
+    const res = await request(app)
+      .post('/api/auth/access')
+      .set('Sec-Fetch-Site', 'cross-site')
+      .set('Cf-Access-Jwt-Assertion', sign());
+
+    expect(res.status).toBe(403);
+    expect(mockKeyFetch).not.toHaveBeenCalled();
+    expect(await mongoose.models.Session.countDocuments()).toBe(0);
+  });
+
+  it('is behind the login rate limiter', async () => {
+    const send = () => request(app).post('/api/auth/access').set('x-test-ip', '203.0.113.9');
+    for (let i = 0; i < LOGIN_MAX; i++) {
+      expect((await send()).status).toBe(401);
+    }
+    expect((await send()).status).toBe(429);
   });
 
   it('answers only POST', async () => {
