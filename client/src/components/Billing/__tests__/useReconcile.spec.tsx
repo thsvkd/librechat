@@ -1,9 +1,11 @@
 import React from 'react';
 import { QueryKeys } from 'librechat-data-provider';
-import { renderHook, waitFor } from '@testing-library/react';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
+import type { NavigateFunction } from 'react-router-dom';
 import type { ReactNode } from 'react';
-import useReconcile from '../useReconcile';
+import useReconcile, { BillingReconcile } from '../useReconcile';
 
 const mockReconcile = jest.fn();
 const mockShowToast = jest.fn();
@@ -89,5 +91,46 @@ describe('useReconcile', () => {
     rerender({ active: false });
     rerender({ active: true });
     await waitFor(() => expect(mockReconcile).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('BillingReconcile', () => {
+  function renderAt(path: string) {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const nav: { current: NavigateFunction | null } = { current: null };
+    function CaptureNavigate() {
+      nav.current = useNavigate();
+      return null;
+    }
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[path]}>
+          <CaptureNavigate />
+          <BillingReconcile />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return (to: string) => act(() => nav.current?.(to));
+  }
+
+  beforeEach(() => mockReconcile.mockResolvedValue({ checked: 0, credited: 0 }));
+
+  it('reconciles once on an app page and not again while moving between app pages', async () => {
+    const go = renderAt('/c/new');
+    await waitFor(() => expect(mockReconcile).toHaveBeenCalledTimes(1));
+    go('/c/abc');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockReconcile).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays off on a billing page, which owns its confirm, and runs once the user leaves it', async () => {
+    const go = renderAt('/billing/success?paymentKey=pk&orderId=lc_1');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockReconcile).not.toHaveBeenCalled();
+
+    go('/c/new');
+    await waitFor(() => expect(mockReconcile).toHaveBeenCalledTimes(1));
   });
 });
