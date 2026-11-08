@@ -98,6 +98,8 @@ function Login() {
     startupConfig?.serverDomain &&
     !isAutoRedirectDisabled &&
     !shouldTryAccessLogin &&
+    /** The provider's own session outlives the logout, so redirecting would sign straight back in. */
+    !(startupConfig.accessLoginEnabled === true && loggedOutInTab) &&
     !isAccessLoginPending;
 
   useEffect(() => {
