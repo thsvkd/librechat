@@ -3,6 +3,7 @@ const {
   createGrantCredits,
   createConfirmPayment,
   createRefundCredits,
+  createReconcilePendingOrders,
 } = require('@librechat/api');
 const db = require('~/models');
 
@@ -71,4 +72,13 @@ const confirmPayment = createConfirmPayment({
   grantCredits,
 });
 
-module.exports = { confirmPayment, refundCredits, getTossClient };
+/** Pull-based settlement of the caller's recent unsettled top-ups through the same confirm. */
+const reconcilePendingOrders = createReconcilePendingOrders({
+  toss: { getPaymentByOrderId: (orderId) => getTossClient().getPaymentByOrderId(orderId) },
+  findUnsettledTopupOrders: (userId, since, limit) =>
+    db.findUnsettledTopupOrders(userId, since, limit),
+  confirmPayment,
+  markFailed: (orderId, failureCode) => db.markBillingOrderFailed(orderId, failureCode),
+});
+
+module.exports = { confirmPayment, refundCredits, reconcilePendingOrders, getTossClient };

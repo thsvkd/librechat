@@ -23,8 +23,10 @@ jest.mock('~/server/services/Config', () => ({
 /* The confirm pipeline is unit-tested in packages/api against the same createConfirmPayment;
    here the route's own contract (status mapping, safe payloads) is what needs isolation. */
 const mockConfirmPayment = jest.fn();
+const mockReconcile = jest.fn();
 jest.mock('../../services/billingConfirmService', () => ({
   confirmPayment: (args) => mockConfirmPayment(args),
+  reconcilePendingOrders: (args) => mockReconcile(args),
   getTossClient: jest.fn(),
 }));
 
@@ -167,6 +169,44 @@ describe('POST /api/billing/confirm', () => {
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('invalid_request');
     expect(mockConfirmPayment).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/billing/reconcile', () => {
+  it('returns 404 when billing is not configured', async () => {
+    delete process.env.TOSS_SECRET_KEY;
+    const res = await request(createApp()).post('/api/billing/reconcile');
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe('billing_disabled');
+    expect(mockReconcile).not.toHaveBeenCalled();
+  });
+
+  it('reconciles only the caller, over the configured window, and answers counts only', async () => {
+    getAppConfig.mockImplementationOnce(async () => ({
+      billing: { enabled: true, plans: testPlans, reconcileWindowMinutes: 30 },
+    }));
+    mockReconcile.mockResolvedValue({ checked: 2, credited: 1, extra: 'pk_secret' });
+
+    const res = await request(createApp())
+      .post('/api/billing/reconcile')
+      .send({ userId: '64a0000000000000000000ff' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ checked: 2, credited: 1 });
+    expect(mockReconcile).toHaveBeenCalledWith({ userId, windowMs: 30 * 60_000 });
+  });
+
+  it('defaults the window to 60 minutes', async () => {
+    mockReconcile.mockResolvedValue({ checked: 0, credited: 0 });
+    await request(createApp()).post('/api/billing/reconcile');
+    expect(mockReconcile).toHaveBeenCalledWith({ userId, windowMs: 60 * 60_000 });
+  });
+
+  it('surfaces a failure as a stable code without details', async () => {
+    mockReconcile.mockRejectedValue(new Error('mongo down'));
+    const res = await request(createApp()).post('/api/billing/reconcile');
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ code: 'reconcile_failed' });
   });
 });
 
