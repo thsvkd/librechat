@@ -91,6 +91,7 @@ export function getBillingStartupConfig(appConfig?: AppConfig): TBillingStartupC
       ...(periodDays != null ? { periodDays } : {}),
     })),
     ...(getSubscriptionSettings(appConfig) ? { subscriptions: true } : {}),
+    ...(appConfig?.billing?.returnOrigin ? { returnOrigin: appConfig.billing.returnOrigin } : {}),
   };
 }
 

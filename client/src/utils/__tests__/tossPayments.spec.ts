@@ -1,4 +1,9 @@
-import { readTossRedirect, requestTossBillingAuth, requestTossPayment } from '../tossPayments';
+import {
+  billingRedirectUrl,
+  readTossRedirect,
+  requestTossBillingAuth,
+  requestTossPayment,
+} from '../tossPayments';
 
 /** The v2 standard SDK: `TossPayments(clientKey)` returns an object with only `payment`, and the
  *  payment methods live on `payment({ customerKey })`. There is deliberately no root
@@ -63,6 +68,18 @@ describe('requestTossBillingAuth', () => {
 
     expect(sdk.payment).toHaveBeenCalledWith({ customerKey: 'lc_cus_abc' });
     expect(sdk.requestBillingAuth).toHaveBeenCalledWith({ ...request, windowTarget: 'self' });
+  });
+});
+
+describe('billingRedirectUrl', () => {
+  it('returns to the page origin by default', () => {
+    expect(billingRedirectUrl('success')).toBe(`${window.location.origin}/billing/success`);
+  });
+
+  it('returns to the configured origin instead when billing.returnOrigin is set', () => {
+    expect(billingRedirectUrl('subscribe/success', 'https://pay.example.com')).toBe(
+      'https://pay.example.com/billing/subscribe/success',
+    );
   });
 });
 

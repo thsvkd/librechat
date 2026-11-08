@@ -3479,6 +3479,8 @@ export type TBillingStartupConfig = {
   plans: TBillingPlan[];
   /** Subscription plans renew by card (billing key) instead of selling as one-off orders. */
   subscriptions?: boolean;
+  /** Origin Toss sends the browser back to; absent means the page's own origin. */
+  returnOrigin?: string;
 };
 
 export const turnstileOptionsSchema = z
@@ -4059,6 +4061,27 @@ export const billingSchema = z
      *  back to confirm it. Toss expires an unconfirmed payment after about ten minutes, so older
      *  orders cannot be settled and are left alone. */
     reconcileWindowMinutes: z.number().int().min(1).max(1440).optional().default(60),
+    /** Origin the payment window returns the browser to, when it must differ from the app's own.
+     *  Toss rewrites the success-return host with a trailing dot (`host.example.`), which an
+     *  access proxy in front of the app can refuse; a separate host that redirects `/billing/*`
+     *  back to the app avoids that. Empty keeps today's behavior: the page's own origin. */
+    returnOrigin: z
+      .string()
+      .refine(
+        (value) => {
+          try {
+            const url = new URL(value);
+            return url.protocol === 'https:' && url.origin === value;
+          } catch {
+            return false;
+          }
+        },
+        {
+          message:
+            'billing.returnOrigin must be an https origin without a path, e.g. https://pay.example.com',
+        },
+      )
+      .optional(),
   })
   /** Duplicate plan ids would make order pricing ambiguous; refuse the config at load time. */
   .superRefine((billing, ctx) => {

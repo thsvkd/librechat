@@ -94,10 +94,11 @@ export function loadTossSdk(): Promise<void> {
 }
 
 /** Where Toss redirects the browser after its window; the BillingRedirect pages own that half.
- *  `path` is relative to `/billing/` (e.g. `success`, `fail`, `subscribe/success`). */
-export function billingRedirectUrl(path: string): string {
+ *  `path` is relative to `/billing/` (e.g. `success`, `fail`, `subscribe/success`).
+ *  `returnOrigin` (`billing.returnOrigin`) replaces the page's own origin when set. */
+export function billingRedirectUrl(path: string, returnOrigin?: string): string {
   const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
-  return `${window.location.origin}${base}/billing/${path}`;
+  return `${returnOrigin ?? window.location.origin}${base}/billing/${path}`;
 }
 
 /** Opens the Toss payment window for an order the server already created. */
