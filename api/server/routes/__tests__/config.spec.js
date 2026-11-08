@@ -255,6 +255,27 @@ describe('GET /api/config', () => {
       expect(response.body).not.toHaveProperty('modelSpecs');
     });
 
+    it('tells the sign-in page about Access sign-in without serving its team or audience', async () => {
+      const accessLogin = {
+        enabled: true,
+        teamDomain: 'https://team.cloudflareaccess.com',
+        audience: 'aud-tag-value',
+      };
+      const flag = async (config, user = null) => {
+        mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, accessLogin: config });
+        const response = await request(createApp(user)).get('/api/config');
+        expect(response.statusCode).toBe(200);
+        expect(JSON.stringify(response.body)).not.toMatch(/team\.cloudflareaccess|aud-tag-value/);
+        return response.body.accessLoginEnabled;
+      };
+
+      expect(await flag(accessLogin)).toBe(true);
+      expect(await flag({ ...accessLogin, enabled: false })).toBe(false);
+      expect(await flag({ ...accessLogin, teamDomain: 'http://team.example' })).toBe(false);
+      expect(await flag(undefined)).toBe(false);
+      expect(await flag(accessLogin, mockUser)).toBeUndefined();
+    });
+
     it('should return minimal payload without authenticated-only fields', async () => {
       mockGetAppConfig.mockResolvedValue(baseAppConfig);
       const app = createApp(null);

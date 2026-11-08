@@ -30,6 +30,7 @@ const {
   isRegistrationOpen,
   getBillingStartupConfig,
   resolveSystemOne,
+  resolveAccessLogin,
 } = require('@librechat/api');
 const {
   DEFAULT_MCP_APP_CSP_LIMITS,
@@ -246,6 +247,7 @@ router.get('/', async function (req, res) {
         socialLogins: baseConfig?.registration?.socialLogins ?? defaultSocialLogins,
         turnstile: baseConfig?.turnstileConfig,
         rum: getRumConfig(baseConfig?.config?.telemetry),
+        accessLoginEnabled: resolveAccessLogin(baseConfig?.accessLogin).ok,
       };
 
       /** The cap only matters when it is configured; an uncapped deployment never pays the
