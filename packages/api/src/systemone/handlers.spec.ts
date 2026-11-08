@@ -72,12 +72,17 @@ beforeEach(() => {
   upstream = { status: 200, body: answer };
 });
 
+/** The handler SSRF-guards the target like speech/OCR; a private fixture host needs the same
+ *  host:port exemption a deployment configures in librechat.yaml. */
+const exemptFor = (url: string) => ({ allowedAddresses: [new URL(url).host] });
+
 const systemOne = (overrides: Partial<NonNullable<TCustomConfig['systemOne']>> = {}) => ({
   enabled: true,
   baseURL,
   apiKey: 'test-key',
   timeoutMs: 2000,
   maxStateChars: 20_000,
+  ...exemptFor(baseURL),
   ...overrides,
 });
 
@@ -118,7 +123,9 @@ describe('createSystemOneHandler', () => {
   });
 
   it('applies the defaults to a config that sets only the address', async () => {
-    const partial = { enabled: true, baseURL } as ReturnType<typeof systemOne>;
+    const partial = { enabled: true, baseURL, ...exemptFor(baseURL) } as ReturnType<
+      typeof systemOne
+    >;
     const { status } = await run({ config: partial });
 
     expect(status).not.toHaveBeenCalled();
@@ -204,7 +211,12 @@ describe('createSystemOneHandler', () => {
   });
 
   it('reports an unreachable service as unavailable', async () => {
-    const { status, json } = await run({ config: systemOne({ baseURL: 'http://127.0.0.1:1' }) });
+    const { status, json } = await run({
+      config: systemOne({
+        baseURL: 'http://127.0.0.1:1',
+        allowedAddresses: ['127.0.0.1:1'],
+      }),
+    });
     expect(status).toHaveBeenCalledWith(502);
     expect(json).toHaveBeenCalledWith({ code: 'unavailable' });
   });
