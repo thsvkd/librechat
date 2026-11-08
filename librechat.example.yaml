@@ -550,7 +550,7 @@ registration:
 # where the server sends a request and which secret goes along. Off unless enabled.
 # systemOne:
 #   enabled: true
-#   baseURL: 'http://127.0.0.1:8742' # root of the service's authenticated front door
+#   baseURL: 'http://127.0.0.1:8742' # root of the service's front door; '${H2O_BASE_URL}' also works
 #   apiKey: '${H2O_API_KEY}' # sent as a bearer token; resolved from the environment per request
 #   timeoutMs: 30000 # how long one question may take (1000 to 120000)
 #   maxStateChars: 20000 # longest record, in characters, a request may carry

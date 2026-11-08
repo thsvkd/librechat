@@ -4395,8 +4395,10 @@ export type TToolCallPreviewsConfig = z.infer<typeof toolCallPreviewsConfigSchem
 export const systemOneConfigSchema = z
   .object({
     enabled: z.boolean().default(false),
-    /** Root of the decision service, such as `http://127.0.0.1:8742`. */
-    baseURL: z.string().trim().url().optional(),
+    /** Root of the decision service, such as `http://127.0.0.1:8742`, or a `${ENV_VAR}` reference.
+     *  Checked as a URL on each request, once the reference is resolved: a schema check here would
+     *  stop the server at startup for a reference the environment fills in later. */
+    baseURL: z.string().trim().min(1).optional(),
     /** Bearer key for the service; a `${ENV_VAR}` reference is resolved on each request. */
     apiKey: z.string().trim().min(1).optional(),
     timeoutMs: z.number().int().min(1000).max(120_000).default(30_000),

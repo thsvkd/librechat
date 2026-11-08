@@ -126,6 +126,26 @@ describe('createSystemOneHandler', () => {
     expect(seen.body).toEqual(request);
   });
 
+  it('resolves an environment reference in the address on each request', async () => {
+    process.env.SYSTEM_ONE_TEST_URL = `${baseURL}/`;
+    try {
+      const { status } = await run({ config: systemOne({ baseURL: '${SYSTEM_ONE_TEST_URL}' }) });
+      expect(status).not.toHaveBeenCalled();
+      expect(seen.path).toBe('/v1/decisions');
+    } finally {
+      delete process.env.SYSTEM_ONE_TEST_URL;
+    }
+  });
+
+  it('reports an address that is no URL once references resolve as unavailable', async () => {
+    for (const unusable of ['${SYSTEM_ONE_TEST_UNSET_URL}', 'not a url']) {
+      const { status, json } = await run({ config: systemOne({ baseURL: unusable }) });
+      expect(status).toHaveBeenCalledWith(502);
+      expect(json).toHaveBeenCalledWith({ code: 'unavailable' });
+    }
+    expect(seen.path).toBeUndefined();
+  });
+
   it('resolves an environment reference in the key on each request', async () => {
     process.env.SYSTEM_ONE_TEST_KEY = 'from-env';
     try {

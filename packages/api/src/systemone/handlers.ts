@@ -64,10 +64,17 @@ export function createSystemOneHandler({ fetch }: SystemOneHandlerDeps) {
       return;
     }
 
+    const baseURL = extractEnvVariable(config.baseURL).replace(/\/+$/, '');
+    if (!URL.canParse(baseURL)) {
+      logger.warn('[SystemOne] systemOne.baseURL is not a URL once environment references resolve');
+      fail(res, 'unavailable');
+      return;
+    }
+
     const apiKey = config.apiKey ? extractEnvVariable(config.apiKey) : undefined;
     try {
       /** `redirect: 'error'` keeps the bearer key from following a redirect to another host. */
-      const upstream = await fetch(`${config.baseURL.replace(/\/+$/, '')}/v1/decisions`, {
+      const upstream = await fetch(`${baseURL}/v1/decisions`, {
         method: 'POST',
         redirect: 'error',
         headers: {
