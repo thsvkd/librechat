@@ -3,6 +3,7 @@ const {
   getSubscriptionSettings,
   createSubscriptionService,
   startSubscriptionRenewals,
+  warnIfSubscriptionsBlocked,
 } = require('@librechat/api');
 const { getTossClient } = require('./billingConfirmService');
 const db = require('~/models');
@@ -25,7 +26,7 @@ function getSubscriptionService(appConfig) {
     startSubscription: (data) => db.startBillingSubscription(data),
     claimDueSubscription: (now, leaseUntil) => db.claimDueBillingSubscription(now, leaseUntil),
     settleSubscription: (id, fence, patch) => db.settleBillingSubscription(id, fence, patch),
-    cancelSubscription: (userId) => db.cancelBillingSubscription(userId),
+    cancelSubscription: (userId, now) => db.cancelBillingSubscription(userId, now),
     createOrder: (data) => db.createBillingOrder(data),
     findOrderByOrderId: (orderId) => db.findBillingOrderByOrderId(orderId),
     markConfirmed: (orderId, paymentKey) => db.markBillingOrderConfirmed(orderId, paymentKey),
@@ -33,23 +34,15 @@ function getSubscriptionService(appConfig) {
     markCredited: (orderId, txId) => db.markBillingOrderCredited(orderId, txId),
     getBalanceCredits: async (user) =>
       (await db.findBalanceByUser(user, { applyReset: false }))?.tokenCredits ?? 0,
-    updateBalance: ({ user, incrementValue }) => db.updateBalance({ user, incrementValue }),
-    recordTransaction: async ({ user, rawAmount, orderId }) => {
-      /* Ledger row only: the reset is the service's own updateBalance step. */
-      await db.createTransaction({
-        user,
-        tokenType: 'credits',
-        context: 'subscriptionCharge',
-        rawAmount,
-        messageId: orderId,
-        balance: { enabled: false },
-      });
-    },
+    setBalanceCredits: (user, credits) =>
+      db.updateBalance({ user, incrementValue: 0, setValues: { tokenCredits: credits } }),
+    recordLedger: (entry) => db.recordSubscriptionLedger(entry),
   });
 }
 
 /** Starts the renewal runner from the base config; a no-op while recurring billing is off. */
 function startSubscriptionRenewalRunner(appConfig) {
+  warnIfSubscriptionsBlocked(appConfig, logger);
   const service = getSubscriptionService(appConfig);
   if (!service) {
     return null;

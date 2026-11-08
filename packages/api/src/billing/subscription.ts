@@ -1,15 +1,22 @@
-import { Types } from 'mongoose';
+import { logger } from '@librechat/data-schemas';
 import type { AppConfig } from '@librechat/data-schemas';
 import type { BillingPlan, PlanResolver } from './confirm';
 import type { TossClient } from './toss';
-import { createCustomerKey, subscriptionOrderId } from './ids';
+import { hashAuthKey, createCustomerKey, subscriptionOrderId, subscriptionLedgerId } from './ids';
 import { getSafeErrorMetadata } from '~/utils/errors';
 import { createPlanResolver } from './confirm';
+import { isUncertainFailure } from './toss';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LEASE_MS = 10 * 60 * 1000;
+/** Retry delay for an unanswered FIRST charge. The subscriber is waiting on a pending screen and
+ *  Toss replays the settled answer for the same Idempotency-Key, so minutes, not the 8h renewal
+ *  retry, is the right wait. */
+const INITIAL_RETRY_MS = 5 * 60 * 1000;
 /** Upper bound on charges per runner tick, so one tick cannot run unbounded. */
 const RENEWAL_BATCH = 100;
+/** Charge states that are a definite "no money moved"; any other non-DONE state is unsettled. */
+const REFUSED_STATUSES = new Set(['ABORTED', 'EXPIRED', 'CANCELED']);
 
 export type SubscriptionStatus = 'active' | 'past_due' | 'canceled';
 
@@ -27,6 +34,7 @@ export interface SubscriptionRecord {
   nextChargeAt: Date;
   failCount: number;
   graceUntil?: Date | null;
+  authKeyHash?: string;
 }
 
 type SubscriptionFence = { periodEnd: Date; failCount: number };
@@ -53,12 +61,15 @@ export interface SubscriptionView {
   periodStart: Date | null;
   periodEnd: Date;
   graceUntil: Date | null;
+  /** The first charge has not settled yet (no period has been paid for). */
+  pending: boolean;
 }
 
 export function toSubscriptionView(record: SubscriptionRecord): SubscriptionView {
   return {
     planId: record.planId,
     status: record.status,
+    pending: record.status !== 'canceled' && record.periodStart == null,
     periodStart: record.periodStart ?? null,
     periodEnd: record.periodEnd,
     graceUntil: record.graceUntil ?? null,
@@ -113,6 +124,19 @@ export function getSubscriptionSettings(
   };
 }
 
+/** Says at startup why an enabled subscription toggle has no effect (no secrets logged). */
+export function warnIfSubscriptionsBlocked(
+  appConfig: Pick<AppConfig, 'billing' | 'balance'> | undefined,
+  log: Pick<Console, 'warn'>,
+): void {
+  if (appConfig?.billing?.subscription?.enabled && appConfig.balance?.autoRefillEnabled) {
+    log.warn(
+      '[billing] billing.subscription.enabled is set, but subscriptions stay OFF while ' +
+        'balance.autoRefillEnabled is on (subscribers would be refilled twice).',
+    );
+  }
+}
+
 /** The plan a one-off order may buy: with recurring billing on, subscription plans sell only
  *  through the billing-key flow, so `/orders` cannot mint a renewal-less "subscription". */
 export function resolveOrderPlan(
@@ -147,13 +171,15 @@ export type SubscribeOutcome =
         | 'unknown_plan'
         | 'customer_key_mismatch'
         | 'already_subscribed'
+        | 'subscription_pending'
+        | 'auth_key_reused'
         | 'billing_auth_rejected'
         | 'toss_unavailable';
     };
 
 export type CancelOutcome =
   | { ok: true; subscription: SubscriptionView }
-  | { ok: false; code: 'not_subscribed' };
+  | { ok: false; code: 'not_subscribed' | 'renewal_in_progress' };
 
 export interface SubscriptionDependencies {
   toss: Pick<TossClient, 'issueBillingKey' | 'chargeBillingKey'>;
@@ -166,6 +192,7 @@ export interface SubscriptionDependencies {
     customerKey: string;
     planId: string;
     billingKey: string;
+    authKeyHash: string;
     now: Date;
     leaseUntil: Date;
   }) => Promise<SubscriptionRecord | null>;
@@ -175,7 +202,8 @@ export interface SubscriptionDependencies {
     fence: SubscriptionFence,
     patch: SubscriptionPatch,
   ) => Promise<boolean>;
-  cancelSubscription: (userId: string) => Promise<SubscriptionRecord | null>;
+  /** Null when nothing may be canceled now: no live row, or a charge holds the lease. */
+  cancelSubscription: (userId: string, now: Date) => Promise<SubscriptionRecord | null>;
   /** Inserts a pending order; null when that orderId already exists (a replayed attempt). */
   createOrder: (data: {
     userId: string;
@@ -186,15 +214,22 @@ export interface SubscriptionDependencies {
     credits: number;
   }) => Promise<SubscriptionOrder | null>;
   findOrderByOrderId: (orderId: string) => Promise<SubscriptionOrder | null>;
-  markConfirmed: (orderId: string, paymentKey: string) => Promise<unknown>;
+  /** `pending → confirmed`; returns the row as it now stands (any status), or null. */
+  markConfirmed: (orderId: string, paymentKey: string) => Promise<SubscriptionOrder | null>;
   markFailed: (orderId: string, failureCode: string) => Promise<unknown>;
   /** The order grant fence (`confirmed → credited` once); true for the single winner. The token
    *  must be a 24-hex ObjectId string, the column type. */
   markCredited: (orderId: string, transactionId: string) => Promise<boolean>;
   getBalanceCredits: (user: string) => Promise<number>;
-  updateBalance: (args: { user: string; incrementValue: number }) => Promise<unknown>;
-  /** Ledger row for the reset; the balance move is this module's own step. */
-  recordTransaction: (tx: { user: string; rawAmount: number; orderId: string }) => Promise<void>;
+  /** Sets the balance to an absolute value in one optimistic-concurrency write (the reset). */
+  setBalanceCredits: (user: string, credits: number) => Promise<unknown>;
+  /** Ledger row for the reset under a fixed id; a replay with the same id writes nothing. */
+  recordLedger: (entry: {
+    transactionId: string;
+    user: string;
+    rawAmount: number;
+    orderId: string;
+  }) => Promise<boolean>;
 }
 
 export interface SubscriptionService {
@@ -214,22 +249,32 @@ export interface SubscriptionService {
  * Card subscriptions on Toss billing keys (design §4.3). Every charge runs under a lease on the
  * subscription row (`claimDueSubscription` / `startSubscription`), against a per-attempt order
  * whose id seeds the Toss Idempotency-Key, and grants through the order's `creditedTxId` fence,
- * so concurrent runners, a crash mid-charge or a transport failure never charge or reset twice.
+ * so concurrent runners, a crash mid-charge or an unanswered request never charge or reset twice.
  * A successful charge replaces the balance with the plan's credits (`refillMode: reset`: no
- * carry-over). Refusals retry `retryLimit` times within a day, then the subscription turns
- * `past_due` and retries daily until `graceDays` pass, when it is canceled.
+ * carry-over). Only a definite card refusal counts as a failure: `retryLimit` of those within a
+ * day turn the subscription `past_due`, which retries daily until `graceDays` pass, then cancels.
  */
 export function createSubscriptionService(deps: SubscriptionDependencies): SubscriptionService {
   const clock = deps.now ?? (() => new Date());
   const retryMs = DAY_MS / deps.policy.retryLimit;
 
-  async function resetCredits(userId: string, orderId: string, credits: number): Promise<void> {
-    if (!(await deps.markCredited(orderId, new Types.ObjectId().toString()))) {
-      return;
-    }
-    const delta = credits - (await deps.getBalanceCredits(userId));
-    await deps.updateBalance({ user: userId, incrementValue: delta });
-    await deps.recordTransaction({ user: userId, rawAmount: delta, orderId });
+  /**
+   * Grants a paid period: ledger row (fixed id), absolute balance, then the order fence last. A
+   * failure at any step leaves the order `confirmed`, so the next claim of the same attempt redoes
+   * the remaining steps once; the fixed id keeps the ledger to one row. Known limit: if the balance
+   * was already set and credits were spent before the replay, the replay sets it back to the plan.
+   */
+  async function grantPeriod(userId: string, orderId: string, credits: number): Promise<void> {
+    const transactionId = subscriptionLedgerId(orderId);
+    const previous = await deps.getBalanceCredits(userId);
+    await deps.recordLedger({
+      transactionId,
+      user: userId,
+      rawAmount: credits - previous,
+      orderId,
+    });
+    await deps.setBalanceCredits(userId, credits);
+    await deps.markCredited(orderId, transactionId);
   }
 
   async function recordRefusal(
@@ -267,19 +312,32 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
     return { ok: false, code: 'charge_rejected' };
   }
 
-  /** Charges one leased subscription for the period starting at its `periodEnd`. */
-  async function chargeLeased(
-    record: SubscriptionRecord,
-    now: Date,
-    initial: boolean,
-  ): Promise<ChargeOutcome> {
+  /** Charges one leased subscription. A row whose first charge never settled (`periodStart`
+   *  null) is still "initial": a definite refusal ends it instead of starting retries. */
+  async function chargeLeased(record: SubscriptionRecord, now: Date): Promise<ChargeOutcome> {
+    const initial = record.periodStart == null;
     const fence = { periodEnd: record.periodEnd, failCount: record.failCount };
-    const plan = deps.resolvePlan(record.planId);
-    if (!plan || plan.kind !== 'subscription' || !plan.periodDays || !record.billingKey) {
-      /* The plan left the config (or the key is gone): nothing can price or pay the renewal. */
+    const retryLater = async (): Promise<ChargeOutcome> => {
+      /* Outcome unknown (or the secret key was refused): the same attempt later, with the same
+         orderId and Idempotency-Key, so Toss replays its answer instead of charging again. It never
+         counts toward past_due and never drops the key. */
       await deps.settleSubscription(record._id, fence, {
-        status: 'canceled',
-        clearBillingKey: true,
+        nextChargeAt: new Date(now.getTime() + (initial ? INITIAL_RETRY_MS : retryMs)),
+      });
+      return { ok: false, code: 'toss_unavailable' };
+    };
+
+    if (!record.billingKey) {
+      await deps.settleSubscription(record._id, fence, { status: 'canceled' });
+      return { ok: false, code: 'charge_rejected' };
+    }
+    const plan = deps.resolvePlan(record.planId);
+    if (!plan || plan.kind !== 'subscription' || !plan.periodDays) {
+      /* A plan missing from the config may be a bad deploy; subscribers and their keys must
+         survive it, so skip this tick and say so. */
+      logger.warn(`[billing] Subscription ${record._id} skipped: its plan is not configured`);
+      await deps.settleSubscription(record._id, fence, {
+        nextChargeAt: new Date(now.getTime() + retryMs),
       });
       return { ok: false, code: 'unknown_plan' };
     }
@@ -305,10 +363,11 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
       throw new Error('Subscription order vanished after insert');
     }
 
-    if (order.status === 'failed' || order.status === 'canceled') {
+    let settled = order;
+    if (settled.status === 'failed' || settled.status === 'canceled') {
       return recordRefusal(record, fence, now, initial);
     }
-    if (order.status === 'pending') {
+    if (settled.status === 'pending') {
       const charged = await deps.toss.chargeBillingKey({
         billingKey: record.billingKey,
         customerKey: record.customerKey,
@@ -316,26 +375,46 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
         orderName: plan.planId,
         amount: order.amountKrw,
       });
-      if (!charged.ok && charged.code === 'network') {
-        /* Unknown outcome: keep the attempt (same orderId, same Idempotency-Key) for the next
-           run, which replays Toss's answer instead of charging again. */
-        await deps.settleSubscription(record._id, fence, {
-          nextChargeAt: new Date(now.getTime() + retryMs),
+      if (!charged.ok && charged.code === 'unauthorized') {
+        /* The secret key was refused (missing or rotated): an operator problem, not the card's. */
+        logger.error('[billing] Toss refused the secret key; subscription charges are paused', {
+          status: charged.status,
         });
-        return { ok: false, code: 'toss_unavailable' };
+        return retryLater();
+      }
+      if (!charged.ok && isUncertainFailure(charged.code)) {
+        return retryLater();
+      }
+      if (charged.ok && charged.status !== 'DONE' && !REFUSED_STATUSES.has(charged.status)) {
+        return retryLater();
       }
       if (!charged.ok || charged.status !== 'DONE') {
         await deps.markFailed(orderId, charged.ok ? 'toss_not_done' : `toss_${charged.code}`);
         return recordRefusal(record, fence, now, initial);
       }
-      await deps.markConfirmed(orderId, charged.paymentKey);
+      const confirmed = await deps.markConfirmed(orderId, charged.paymentKey);
+      if (confirmed?.status !== 'confirmed' && confirmed?.status !== 'credited') {
+        /* The row moved under us (e.g. a cancel webhook): neither grant nor advance. The lease
+           expires and the replay acts on the order's real state. */
+        throw new Error('Subscription order could not be confirmed');
+      }
+      settled = confirmed;
     }
 
-    await resetCredits(record.userId, orderId, plan.credits);
+    if (settled.status !== 'credited') {
+      await grantPeriod(record.userId, orderId, plan.credits);
+    }
 
-    /* A late renewal keeps the schedule; a recovery from past_due starts a fresh period now. */
-    const periodStart = record.status === 'active' ? record.periodEnd : now;
-    const periodEnd = new Date(periodStart.getTime() + plan.periodDays * DAY_MS);
+    /* A renewal keeps the schedule. The first charge, a recovery from past_due, or a renewal more
+       than a period late (the runner was down) starts the period now: missed periods are skipped,
+       never charged back to back. */
+    const periodMs = plan.periodDays * DAY_MS;
+    const keepSchedule =
+      !initial &&
+      record.status === 'active' &&
+      record.periodEnd.getTime() + periodMs > now.getTime();
+    const periodStart = keepSchedule ? record.periodEnd : now;
+    const periodEnd = new Date(periodStart.getTime() + periodMs);
     await deps.settleSubscription(record._id, fence, {
       status: 'active',
       periodStart,
@@ -374,7 +453,15 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
     }
     const existing = await deps.findSubscription(args.userId);
     if (existing?.status === 'active') {
-      return { ok: false, code: 'already_subscribed' };
+      return {
+        ok: false,
+        code: existing.periodStart == null ? 'subscription_pending' : 'already_subscribed',
+      };
+    }
+    /* A replayed success URL carries an authKey this account already consumed. */
+    const authKeyHash = hashAuthKey(args.authKey);
+    if (existing?.authKeyHash === authKeyHash) {
+      return { ok: false, code: 'auth_key_reused' };
     }
 
     const issued = await deps.toss.issueBillingKey({
@@ -382,9 +469,17 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
       customerKey: args.customerKey,
     });
     if (!issued.ok) {
+      if (issued.code === 'unauthorized') {
+        logger.error('[billing] Toss refused the secret key; billing keys cannot be issued', {
+          status: issued.status,
+        });
+      }
       return {
         ok: false,
-        code: issued.code === 'network' ? 'toss_unavailable' : 'billing_auth_rejected',
+        code:
+          isUncertainFailure(issued.code) || issued.code === 'unauthorized'
+            ? 'toss_unavailable'
+            : 'billing_auth_rejected',
       };
     }
 
@@ -394,13 +489,14 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
       customerKey: args.customerKey,
       planId: plan.planId,
       billingKey: issued.billingKey,
+      authKeyHash,
       now,
       leaseUntil: new Date(now.getTime() + LEASE_MS),
     });
     if (!record) {
       return { ok: false, code: 'already_subscribed' };
     }
-    return chargeLeased(record, now, true);
+    return chargeLeased(record, now);
   }
 
   async function renewDue(): Promise<{ attempted: number; charged: number }> {
@@ -413,20 +509,34 @@ export function createSubscriptionService(deps: SubscriptionDependencies): Subsc
         break;
       }
       attempted++;
-      /* An operational failure leaves the lease to expire, so a later tick retries the same
-         attempt; the order fence and the idempotent charge make that replay safe. */
-      const outcome = await chargeLeased(record, now, false);
-      if (outcome.ok) {
-        charged++;
+      try {
+        if ((await chargeLeased(record, now)).ok) {
+          charged++;
+        }
+      } catch (error) {
+        /* One row's operational failure must not starve the rest. It keeps its lease, so this
+           tick cannot claim it again; after expiry the replay is safe (order fence, idempotent
+           charge, fixed ledger id). */
+        logger.error(
+          `[billing] Subscription ${record._id} renewal failed:`,
+          getSafeErrorMetadata(error),
+        );
       }
     }
     return { attempted, charged };
   }
 
   async function cancel(userId: string): Promise<CancelOutcome> {
-    const record = await deps.cancelSubscription(userId);
+    const record = await deps.cancelSubscription(userId, clock());
     if (!record) {
-      return { ok: false, code: 'not_subscribed' };
+      const existing = await deps.findSubscription(userId);
+      return {
+        ok: false,
+        code:
+          existing != null && existing.status !== 'canceled'
+            ? 'renewal_in_progress'
+            : 'not_subscribed',
+      };
     }
     return { ok: true, subscription: toSubscriptionView(record) };
   }

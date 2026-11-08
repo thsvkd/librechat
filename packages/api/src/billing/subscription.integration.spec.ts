@@ -8,7 +8,7 @@ import {
   isSubscriptionOrderId,
   subscriptionOrderId,
 } from './ids';
-import { createSubscriptionService } from './subscription';
+import { createSubscriptionService, toSubscriptionView } from './subscription';
 import { createPlanResolver } from './confirm';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -43,7 +43,7 @@ beforeEach(async () => {
   );
 });
 
-type ChargeMode = 'ok' | 'reject' | 'network';
+type ChargeMode = 'ok' | 'reject' | 'network' | 'unavailable' | 'unauthorized' | 'malformed';
 
 /** Stands in for Toss: replays a settled answer per orderId the way the Idempotency-Key does,
  *  and yields between steps so concurrent runners genuinely interleave. */
@@ -62,6 +62,15 @@ function fakeToss() {
       if (mode === 'network') {
         return { ok: false as const, code: 'network' as const };
       }
+      if (mode === 'unavailable') {
+        return { ok: false as const, code: 'unavailable' as const, status: 503 };
+      }
+      if (mode === 'unauthorized') {
+        return { ok: false as const, code: 'unauthorized' as const, status: 401 };
+      }
+      if (mode === 'malformed') {
+        return { ok: false as const, code: 'malformed_response' as const };
+      }
       const replay = settled.get(orderId);
       if (replay) {
         return replay;
@@ -78,7 +87,9 @@ function fakeToss() {
   return { toss, charges, setMode: (next: ChargeMode) => (mode = next) };
 }
 
-function setup() {
+type Deps = Parameters<typeof createSubscriptionService>[0];
+
+function setup(overrides: Partial<Deps> = {}) {
   const clock = { now: new Date('2026-11-08T00:00:00Z') };
   const fake = fakeToss();
   const service = createSubscriptionService({
@@ -97,17 +108,10 @@ function setup() {
     markFailed: methods.markBillingOrderFailed,
     markCredited: methods.markBillingOrderCredited,
     getBalanceCredits: async (user) => (await methods.findBalanceByUser(user))?.tokenCredits ?? 0,
-    updateBalance: methods.updateBalance,
-    recordTransaction: async ({ user, rawAmount, orderId }) => {
-      await methods.createTransaction({
-        user,
-        tokenType: 'credits',
-        context: 'subscriptionCharge',
-        rawAmount,
-        messageId: orderId,
-        balance: { enabled: false },
-      } as Parameters<typeof methods.createTransaction>[0]);
-    },
+    setBalanceCredits: (user, credits) =>
+      methods.updateBalance({ user, incrementValue: 0, setValues: { tokenCredits: credits } }),
+    recordLedger: methods.recordSubscriptionLedger,
+    ...overrides,
   });
   const advance = (ms: number) => {
     clock.now = new Date(clock.now.getTime() + ms);
@@ -148,6 +152,7 @@ describe('subscription first charge', () => {
       subscription: {
         planId: plan.planId,
         status: 'active',
+        pending: false,
         periodStart: clock.now,
         periodEnd: new Date(clock.now.getTime() + 31 * DAY),
         graceUntil: null,
@@ -358,5 +363,249 @@ describe('subscriptionOrderId', () => {
     expect(subscriptionOrderId({ ...base, failCount: 1 })).not.toBe(first);
     expect(isSubscriptionOrderId(first)).toBe(true);
     expect(isSubscriptionOrderId(createOrderId(base._id))).toBe(false);
+  });
+});
+
+const HOUR = 60 * 60 * 1000;
+
+/** Throws once on the first call, then behaves like `fn`: a transient failure mid-flow. */
+function failOnce<A extends unknown[], R>(fn: (...args: A) => Promise<R>) {
+  let failed = false;
+  return async (...args: A): Promise<R> => {
+    if (!failed) {
+      failed = true;
+      throw new Error('transient');
+    }
+    return fn(...args);
+  };
+}
+
+const subscribeAs = (
+  service: ReturnType<typeof setup>['service'],
+  userId: string,
+  authKey = 'auth_ok',
+) =>
+  service.subscribe({
+    userId,
+    planId: plan.planId,
+    authKey,
+    customerKey: createCustomerKey(userId),
+  });
+
+const ledgerOf = (userId: string) =>
+  methods.getTransactions({ user: userId, context: 'subscriptionCharge' });
+
+describe('subscription money-path regressions', () => {
+  it('R1: skips missed periods instead of charging them back to back', async () => {
+    const { service, advance, clock, charges } = setup();
+    const { userId } = await newSubscriber(service);
+    await methods.updateBalance({ user: userId, incrementValue: -1_500_000 });
+    advance(3 * 31 * DAY + 1000);
+
+    await expect(service.renewDue()).resolves.toEqual({ attempted: 1, charged: 1 });
+    await expect(service.renewDue()).resolves.toEqual({ attempted: 0, charged: 0 });
+
+    expect(charges).toHaveLength(2);
+    expect(await balanceOf(userId)).toBe(plan.credits);
+    expect((await subscriptionOf(userId))?.periodEnd).toEqual(
+      new Date(clock.now.getTime() + 31 * DAY),
+    );
+  });
+
+  it.each(['recordLedger', 'setBalanceCredits', 'markCredited'] as const)(
+    'R2: completes a grant interrupted at %s exactly once on replay',
+    async (step) => {
+      const steps: Partial<Deps> = {
+        recordLedger: failOnce(methods.recordSubscriptionLedger),
+        setBalanceCredits: failOnce((user: string, credits: number) =>
+          methods.updateBalance({ user, incrementValue: 0, setValues: { tokenCredits: credits } }),
+        ),
+        markCredited: failOnce(methods.markBillingOrderCredited),
+      };
+      const { service, advance, charges } = setup({ [step]: steps[step] });
+      const userId = new mongoose.Types.ObjectId().toString();
+      await methods.updateBalance({ user: userId, incrementValue: 20_000 });
+
+      await expect(subscribeAs(service, userId)).rejects.toThrow('transient');
+      advance(11 * 60 * 1000);
+      await expect(service.renewDue()).resolves.toEqual({ attempted: 1, charged: 1 });
+
+      expect(charges).toHaveLength(1);
+      expect(await balanceOf(userId)).toBe(2_000_000);
+      expect((await ledgerOf(userId)).map((tx) => tx.rawAmount)).toEqual([1_980_000]);
+      const orders = await methods.findBillingOrdersByUser(userId);
+      expect(orders.map((order) => order.status)).toEqual(['credited']);
+      expect((await methods.findBillingSubscriptionByUser(userId))?.periodStart).not.toBeNull();
+    },
+  );
+
+  it.each(['network', 'unavailable', 'malformed', 'unauthorized'] as const)(
+    'R3: a %s renewal keeps the attempt, the key and failCount, and retries the same order',
+    async (mode) => {
+      const { service, advance, setMode, charges, toss } = setup();
+      const { userId } = await newSubscriber(service);
+      advance(31 * DAY);
+      setMode(mode);
+
+      await service.renewDue();
+      const held = await subscriptionOf(userId);
+      expect(held).toMatchObject({
+        status: 'active',
+        failCount: 0,
+        billingKey: 'bk_secret_auth_ok',
+      });
+
+      setMode('ok');
+      advance(8 * HOUR);
+      await expect(service.renewDue()).resolves.toEqual({ attempted: 1, charged: 1 });
+      const orderIds = (toss.chargeBillingKey as jest.Mock).mock.calls.map(([a]) => a.orderId);
+      expect(orderIds[2]).toBe(orderIds[1]);
+      expect(charges).toHaveLength(2);
+    },
+  );
+
+  it.each(['network', 'unavailable', 'malformed', 'unauthorized'] as const)(
+    'R3/R5: a %s first charge stays pending, blocks a second subscribe, and retries in minutes',
+    async (mode) => {
+      const { service, advance, setMode, charges, clock } = setup();
+      const userId = new mongoose.Types.ObjectId().toString();
+      setMode(mode);
+
+      await expect(subscribeAs(service, userId)).resolves.toEqual({
+        ok: false,
+        code: 'toss_unavailable',
+      });
+      const pending = await subscriptionOf(userId);
+      expect(pending).toMatchObject({ status: 'active', billingKey: 'bk_secret_auth_ok' });
+      expect(pending?.nextChargeAt).toEqual(new Date(clock.now.getTime() + 5 * 60 * 1000));
+      const view = await methods.findBillingSubscriptionByUser(userId);
+      expect(toSubscriptionView(view!).pending).toBe(true);
+      await expect(subscribeAs(service, userId, 'auth_other')).resolves.toEqual({
+        ok: false,
+        code: 'subscription_pending',
+      });
+
+      setMode('ok');
+      advance(5 * 60 * 1000);
+      await expect(service.renewDue()).resolves.toEqual({ attempted: 1, charged: 1 });
+      expect(charges).toHaveLength(1);
+      expect(await balanceOf(userId)).toBe(2_000_000);
+      const active = await methods.findBillingSubscriptionByUser(userId);
+      expect(toSubscriptionView(active!)).toMatchObject({ pending: false, periodStart: clock.now });
+    },
+  );
+
+  it('R4: refuses to cancel while a renewal holds the lease, then cancels after it', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let calls = 0;
+    const { service, advance } = setup({
+      toss: {
+        issueBillingKey: async () => ({ ok: true, billingKey: 'bk_gate' }),
+        chargeBillingKey: async ({ orderId }) => {
+          calls++;
+          if (calls === 2) {
+            await gate;
+          }
+          return { ok: true, status: 'DONE', paymentKey: `pk_${orderId}` };
+        },
+      },
+    });
+    const userId = new mongoose.Types.ObjectId().toString();
+    await subscribeAs(service, userId);
+    advance(31 * DAY);
+
+    const run = service.renewDue();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await expect(service.cancel(userId)).resolves.toEqual({
+      ok: false,
+      code: 'renewal_in_progress',
+    });
+    await expect(subscribeAs(service, userId, 'auth_again')).resolves.toMatchObject({ ok: false });
+    release();
+    await expect(run).resolves.toEqual({ attempted: 1, charged: 1 });
+
+    expect((await subscriptionOf(userId))?.status).toBe('active');
+    await expect(service.cancel(userId)).resolves.toMatchObject({
+      ok: true,
+      subscription: { status: 'canceled' },
+    });
+  });
+
+  it('BATCH: one failing row does not starve the rest and is retried after its lease', async () => {
+    let armedFor: string | null = null;
+    const { service, advance, charges } = setup({
+      createOrder: async (data) => {
+        if (data.userId === armedFor) {
+          throw new Error('order store down for this row');
+        }
+        return methods.createBillingOrder(data);
+      },
+    });
+    const { userId: failing } = await newSubscriber(service);
+    const { userId: healthy } = await newSubscriber(service);
+    advance(31 * DAY);
+    armedFor = failing;
+
+    await expect(service.renewDue()).resolves.toEqual({ attempted: 2, charged: 1 });
+    expect(charges).toHaveLength(3);
+
+    armedFor = null;
+    advance(11 * 60 * 1000);
+    await expect(service.renewDue()).resolves.toEqual({ attempted: 1, charged: 1 });
+    expect(charges).toHaveLength(4);
+    expect((await subscriptionOf(healthy))?.status).toBe('active');
+  });
+
+  it('REPLAY: refuses an authKey this account already consumed', async () => {
+    const { service, toss } = setup();
+    const userId = new mongoose.Types.ObjectId().toString();
+    await subscribeAs(service, userId);
+    await service.cancel(userId);
+
+    await expect(subscribeAs(service, userId)).resolves.toEqual({
+      ok: false,
+      code: 'auth_key_reused',
+    });
+    expect(toss.issueBillingKey).toHaveBeenCalledTimes(1);
+    await expect(subscribeAs(service, userId, 'auth_fresh')).resolves.toMatchObject({ ok: true });
+    const stored = await mongoose.models.BillingSubscription.findOne({ userId }).lean<{
+      authKeyHash?: string;
+    }>();
+    expect(JSON.stringify(stored)).not.toContain('auth_fresh');
+  });
+
+  it('PLAN: a plan missing from the config skips the tick and keeps the subscriber', async () => {
+    const { service, advance, clock, charges } = setup();
+    const { userId } = await newSubscriber(service);
+    advance(31 * DAY);
+    const { service: misconfigured } = setup({ resolvePlan: () => null, now: () => clock.now });
+
+    await expect(misconfigured.renewDue()).resolves.toEqual({ attempted: 1, charged: 0 });
+    expect(await subscriptionOf(userId)).toMatchObject({
+      status: 'active',
+      billingKey: 'bk_secret_auth_ok',
+    });
+
+    advance(8 * HOUR);
+    await expect(service.renewDue()).resolves.toEqual({ attempted: 1, charged: 1 });
+    expect(charges).toHaveLength(2);
+  });
+
+  it('CONFIRM: an order that cannot be confirmed is neither granted nor advanced', async () => {
+    const { service, advance } = setup({
+      markConfirmed: async (orderId, paymentKey) => {
+        await mongoose.models.BillingOrder.updateOne({ orderId }, { status: 'canceled' });
+        return methods.markBillingOrderConfirmed(orderId, paymentKey);
+      },
+    });
+    const userId = new mongoose.Types.ObjectId().toString();
+    await expect(subscribeAs(service, userId)).rejects.toThrow('could not be confirmed');
+    advance(11 * 60 * 1000);
+
+    await service.renewDue();
+    expect(await balanceOf(userId)).toBeUndefined();
+    expect(await ledgerOf(userId)).toHaveLength(0);
+    expect((await subscriptionOf(userId))?.status).toBe('canceled');
   });
 });

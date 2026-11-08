@@ -1,4 +1,5 @@
 import type { AppConfig } from '@librechat/data-schemas';
+import { warnIfSubscriptionsBlocked } from '~/billing/subscription';
 import { getBillingStartupConfig } from './config';
 
 const plans = [
@@ -87,5 +88,19 @@ describe('getBillingStartupConfig', () => {
     });
     expect(getBillingStartupConfig(withToggle(true))?.subscriptions).toBeUndefined();
     expect(getBillingStartupConfig(configured)?.subscriptions).toBeUndefined();
+  });
+
+  it('warns at startup when autoRefill keeps an enabled subscription toggle off', () => {
+    const warn = jest.fn();
+    const config = (autoRefillEnabled: boolean) =>
+      ({
+        balance: { autoRefillEnabled },
+        billing: { enabled: true, plans, subscription: { enabled: true } },
+      }) as unknown as AppConfig;
+
+    warnIfSubscriptionsBlocked(config(false), { warn });
+    expect(warn).not.toHaveBeenCalled();
+    warnIfSubscriptionsBlocked(config(true), { warn });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('balance.autoRefillEnabled'));
   });
 });

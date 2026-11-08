@@ -19,6 +19,17 @@ export function subscriptionOrderId(attempt: {
   return `lc_s${attempt.failCount}_${attempt._id}_${attempt.periodEnd.getTime().toString(36)}`;
 }
 
+/** The fixed ledger transaction id for a subscription charge (24-hex, an ObjectId): the replay
+ *  guard that lets an interrupted grant be redone without a second ledger row. */
+export function subscriptionLedgerId(orderId: string): string {
+  return crypto.createHash('sha256').update(`ledger:${orderId}`).digest('hex').slice(0, 24);
+}
+
+/** One-way fingerprint of a Toss billing `authKey`; the raw key is never stored. */
+export function hashAuthKey(authKey: string): string {
+  return crypto.createHash('sha256').update(authKey).digest('hex');
+}
+
 /** Whether an order was charged on a billing key (so it must never go through payment confirm). */
 export function isSubscriptionOrderId(orderId: string): boolean {
   return /^lc_s\d+_/.test(orderId);

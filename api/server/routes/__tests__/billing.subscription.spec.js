@@ -93,6 +93,7 @@ describe('GET /api/billing/subscription', () => {
     expect(res.body.subscription).toEqual({
       planId: 'premium_monthly',
       status: 'active',
+      pending: false,
       periodStart: '2026-11-08T00:00:00.000Z',
       periodEnd: '2026-12-09T00:00:00.000Z',
       graceUntil: null,
@@ -134,6 +135,8 @@ describe('POST /api/billing/subscription', () => {
 
   it.each([
     ['already_subscribed', 409],
+    ['subscription_pending', 409],
+    ['auth_key_reused', 409],
     ['charge_rejected', 402],
     ['billing_auth_rejected', 402],
     ['customer_key_mismatch', 400],
@@ -176,6 +179,11 @@ describe('DELETE /api/billing/subscription', () => {
     const none = await request(createApp()).delete('/api/billing/subscription');
     expect(none.status).toBe(404);
     expect(none.body).toEqual({ ok: false, code: 'not_subscribed' });
+
+    mockService.cancel.mockResolvedValueOnce({ ok: false, code: 'renewal_in_progress' });
+    const busy = await request(createApp()).delete('/api/billing/subscription');
+    expect(busy.status).toBe(409);
+    expect(busy.body).toEqual({ ok: false, code: 'renewal_in_progress' });
   });
 });
 
