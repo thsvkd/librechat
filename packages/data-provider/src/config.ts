@@ -4051,6 +4051,10 @@ export const billingSchema = z
     enabled: z.boolean().optional().default(false),
     plans: z.array(billingPlanSchema).default([]),
     subscription: billingSubscriptionSchema.optional(),
+    /** How far back `POST /api/billing/reconcile` looks for a top-up whose browser never came
+     *  back to confirm it. Toss expires an unconfirmed payment after about ten minutes, so older
+     *  orders cannot be settled and are left alone. */
+    reconcileWindowMinutes: z.number().int().min(1).max(1440).optional().default(60),
   })
   /** Duplicate plan ids would make order pricing ambiguous; refuse the config at load time. */
   .superRefine((billing, ctx) => {

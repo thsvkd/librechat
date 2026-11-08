@@ -1,9 +1,10 @@
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createModels, createMethods } from '@librechat/data-schemas';
+import type { TossClient, TossOrderLookupResult } from './toss';
 import type { RefundableOrder } from './refund';
 import type { OrderView } from './confirm';
-import type { TossClient } from './toss';
+import { createReconcilePendingOrders } from './reconcile';
 import { createConfirmPayment } from './confirm';
 import { createRefundCredits } from './refund';
 import { createGrantCredits } from './credits';
@@ -205,5 +206,189 @@ describe('top-up cancel → recovery against the real data-schemas methods', () 
     const stored = await methods.findBillingOrderByOrderId(order.orderId);
     expect(stored?.status).toBe('canceled');
     expect(stored?.recoveredTxId?.toString()).toMatch(/^[0-9a-f]{24}$/);
+  });
+});
+
+type TossState = 'IN_PROGRESS' | 'DONE' | 'EXPIRED' | 'unavailable' | 'network';
+
+/** A stateful Toss: payments keyed by orderId, confirm moves IN_PROGRESS to DONE and replays
+ *  DONE (the Idempotency-Key behaviour), and every call yields so concurrent passes interleave. */
+function statefulToss() {
+  const payments = new Map<string, { state: TossState; paymentKey: string }>();
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const toss = {
+    getPaymentByOrderId: jest.fn(async (orderId: string): Promise<TossOrderLookupResult> => {
+      await tick();
+      const payment = payments.get(orderId);
+      if (!payment) {
+        return { ok: false, code: 'not_found', status: 404 };
+      }
+      if (payment.state === 'unavailable' || payment.state === 'network') {
+        return { ok: false, code: payment.state };
+      }
+      /* Toss's own amount, deliberately different from the order row's price. */
+      return { ok: true, status: payment.state, paymentKey: payment.paymentKey, totalAmount: 1 };
+    }),
+    confirmPayment: jest.fn(async ({ orderId }: { orderId: string; amount: number }) => {
+      await tick();
+      const payment = payments.get(orderId);
+      if (payment?.state === 'network') {
+        return { ok: false as const, code: 'network' as const };
+      }
+      if (!payment || (payment.state !== 'IN_PROGRESS' && payment.state !== 'DONE')) {
+        return { ok: false as const, code: 'rejected' as const, status: 400 };
+      }
+      payment.state = 'DONE';
+      return { ok: true as const, status: 'DONE', paymentKey: payment.paymentKey };
+    }),
+  } as unknown as TossClient & {
+    getPaymentByOrderId: jest.Mock;
+    confirmPayment: jest.Mock;
+  };
+  const set = (orderId: string, state: TossState) =>
+    payments.set(orderId, { state, paymentKey: `pk_${orderId}` });
+  return { toss, set };
+}
+
+function reconcileWith(toss: TossClient) {
+  const { confirmPayment } = wire(toss);
+  const reconcile = createReconcilePendingOrders({
+    toss,
+    findUnsettledTopupOrders: (userId, since, limit) =>
+      methods.findUnsettledTopupOrders(userId, since, limit) as unknown as Promise<OrderView[]>,
+    confirmPayment,
+    markFailed: (orderId, failureCode) => methods.markBillingOrderFailed(orderId, failureCode),
+  });
+  return (userId: string) => reconcile({ userId, windowMs: 60 * 60_000 });
+}
+
+const statusOf = async (orderId: string) =>
+  (await methods.findBillingOrderByOrderId(orderId))?.status;
+
+describe('reconcilePendingOrders against the real data-schemas methods', () => {
+  it('confirms an IN_PROGRESS payment with the server amount and credits once across two concurrent passes', async () => {
+    const order = await pendingOrder();
+    const { toss, set } = statefulToss();
+    set(order.orderId, 'IN_PROGRESS');
+    const reconcile = reconcileWith(toss);
+
+    const summaries = await Promise.all([reconcile(order.userId), reconcile(order.userId)]);
+
+    expect(summaries.reduce((sum, s) => sum + s.credited, 0)).toBe(1);
+    expect(summaries.every((s) => s.checked === 1)).toBe(true);
+    expect(await balanceOf(order.userId)).toBe(CREDITS);
+    expect(await ledgerRows(order.orderId, 'paymentTopup')).toHaveLength(1);
+    expect(await statusOf(order.orderId)).toBe('credited');
+    for (const [args] of toss.confirmPayment.mock.calls) {
+      expect(args).toEqual({
+        orderId: order.orderId,
+        paymentKey: order.paymentKey,
+        amount: AMOUNT,
+      });
+    }
+  });
+
+  it('credits a DONE payment once and a later pass changes nothing', async () => {
+    const order = await pendingOrder();
+    const { toss, set } = statefulToss();
+    set(order.orderId, 'DONE');
+    const reconcile = reconcileWith(toss);
+
+    await expect(reconcile(order.userId)).resolves.toEqual({ checked: 1, credited: 1 });
+    await expect(reconcile(order.userId)).resolves.toEqual({ checked: 0, credited: 0 });
+    expect(await balanceOf(order.userId)).toBe(CREDITS);
+  });
+
+  it('credits a confirmed-but-never-credited order that Toss reports DONE', async () => {
+    const order = await pendingOrder();
+    await methods.markBillingOrderConfirmed(order.orderId, order.paymentKey);
+    const { toss, set } = statefulToss();
+    set(order.orderId, 'DONE');
+
+    await expect(reconcileWith(toss)(order.userId)).resolves.toEqual({ checked: 1, credited: 1 });
+    expect(await balanceOf(order.userId)).toBe(CREDITS);
+  });
+
+  it('fails an expired payment and leaves an order Toss does not know as pending, crediting neither', async () => {
+    const expired = await pendingOrder();
+    const unknown = await pendingOrder();
+    const { toss, set } = statefulToss();
+    set(expired.orderId, 'EXPIRED');
+    const reconcile = reconcileWith(toss);
+
+    await expect(reconcile(expired.userId)).resolves.toEqual({ checked: 1, credited: 0 });
+    await expect(reconcile(unknown.userId)).resolves.toEqual({ checked: 1, credited: 0 });
+
+    expect(await statusOf(expired.orderId)).toBe('failed');
+    expect(await statusOf(unknown.orderId)).toBe('pending');
+    expect(await balanceOf(expired.userId)).toBe(0);
+    expect(await balanceOf(unknown.userId)).toBe(0);
+    expect(toss.confirmPayment).not.toHaveBeenCalled();
+  });
+
+  it('keeps an order pending on an uncertain answer and settles it on a later pass', async () => {
+    const order = await pendingOrder();
+    const { toss, set } = statefulToss();
+    set(order.orderId, 'unavailable');
+    const reconcile = reconcileWith(toss);
+
+    await expect(reconcile(order.userId)).resolves.toEqual({ checked: 1, credited: 0 });
+    expect(await statusOf(order.orderId)).toBe('pending');
+
+    set(order.orderId, 'IN_PROGRESS');
+    await expect(reconcile(order.userId)).resolves.toEqual({ checked: 1, credited: 1 });
+    expect(await balanceOf(order.userId)).toBe(CREDITS);
+  });
+
+  it('keeps going past an order whose confirm hit a transport failure', async () => {
+    const stuck = await pendingOrder();
+    const userId = stuck.userId;
+    const paid = createOrderId(userId);
+    await methods.createBillingOrder({
+      userId,
+      orderId: paid,
+      kind: 'topup',
+      amountKrw: AMOUNT,
+      credits: CREDITS,
+    });
+    const { toss, set } = statefulToss();
+    set(stuck.orderId, 'IN_PROGRESS');
+    set(paid, 'IN_PROGRESS');
+    /* Lookup succeeds, then the confirm call itself never gets an answer. */
+    toss.confirmPayment.mockImplementationOnce(async () => ({ ok: false, code: 'network' }));
+
+    await expect(reconcileWith(toss)(userId)).resolves.toEqual({ checked: 2, credited: 1 });
+    expect([await statusOf(stuck.orderId), await statusOf(paid)].sort()).toEqual([
+      'credited',
+      'pending',
+    ]);
+    expect(await balanceOf(userId)).toBe(CREDITS);
+  });
+
+  it("never looks at or settles another user's order", async () => {
+    const mine = await pendingOrder();
+    const theirs = await pendingOrder();
+    const { toss, set } = statefulToss();
+    set(theirs.orderId, 'IN_PROGRESS');
+
+    await expect(reconcileWith(toss)(mine.userId)).resolves.toEqual({ checked: 1, credited: 0 });
+
+    expect(toss.getPaymentByOrderId).not.toHaveBeenCalledWith(theirs.orderId);
+    expect(await statusOf(theirs.orderId)).toBe('pending');
+    expect(await balanceOf(theirs.userId)).toBe(0);
+  });
+
+  it('ignores orders older than the window', async () => {
+    const order = await pendingOrder();
+    await mongoose.models.BillingOrder.collection.updateOne(
+      { orderId: order.orderId },
+      { $set: { createdAt: new Date(Date.now() - 61 * 60_000) } },
+    );
+    const { toss, set } = statefulToss();
+    set(order.orderId, 'IN_PROGRESS');
+
+    await expect(reconcileWith(toss)(order.userId)).resolves.toEqual({ checked: 0, credited: 0 });
+    expect(toss.getPaymentByOrderId).not.toHaveBeenCalled();
+    expect(await statusOf(order.orderId)).toBe('pending');
   });
 });
