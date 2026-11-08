@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Skeleton, Button, OGDialogTrigger, DialogLayer } from '@librechat/client';
+import { Skeleton, Button, DialogLayer } from '@librechat/client';
 import AutoRefillSettings from '../SettingsTabs/Balance/AutoRefillSettings';
 import TopUpDialog from '~/components/Billing/TopUpDialog';
 import useBalanceSummary from '~/hooks/useBalanceSummary';
@@ -18,13 +18,13 @@ export function TopUp() {
   const [open, setOpen] = useState(false);
   return (
     /* The settings surface is a Headless UI panel, so the payment dialog it opens needs its own
-       DialogLayer to stack above it, the same way the settings dialog wraps its own popovers. */
+       DialogLayer to stack above it, the same way the settings dialog wraps its own popovers.
+       TopUpDialog owns its OGDialog root and is controlled, so a trigger placed beside it would
+       sit outside any Dialog: the opener is a plain button. */
     <DialogLayer>
-      <OGDialogTrigger asChild>
-        <Button size="sm" className="justify-self-start">
-          {localize('com_ui_billing_top_up')}
-        </Button>
-      </OGDialogTrigger>
+      <Button size="sm" className="justify-self-start" onClick={() => setOpen(true)}>
+        {localize('com_ui_billing_top_up')}
+      </Button>
       <TopUpDialog open={open} onOpenChange={setOpen} />
     </DialogLayer>
   );
