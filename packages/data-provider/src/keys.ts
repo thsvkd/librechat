@@ -136,6 +136,7 @@ export const DynamicQueryKeys = {
 } as const;
 
 export enum MutationKeys {
+  systemOneDecision = 'systemOneDecision',
   approveCodeSetup = 'approveCodeSetup',
   denyCodeSetup = 'denyCodeSetup',
   resetToolApprovalGrants = 'resetToolApprovalGrants',

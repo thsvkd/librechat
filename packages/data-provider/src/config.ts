@@ -117,7 +117,13 @@ export const DEFAULT_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 /** Sections only librechat.yaml sets: no config document, Base included, can change or remove
  * them. `turnstile` stays here until the server verifies Turnstile tokens: until then a stored
  * site key adds no protection, and a wrong one locks users out of sign-in and registration. */
-export const BASE_ONLY_CONFIG_SECTIONS = ['filters', 'mcpAppSandbox', 'turnstile'] as const;
+export const BASE_ONLY_CONFIG_SECTIONS = [
+  'filters',
+  'mcpAppSandbox',
+  'turnstile',
+  /** Its URL and key decide where the server sends a request and which secret goes along. */
+  'systemOne',
+] as const;
 /** Sections that may be stored in the tenant's base config document but must
  * not be overridden or tombstoned by role, group, or user config documents. */
 export const BASE_PRINCIPAL_CONFIG_SECTIONS = ['langfuse'] as const;
@@ -3624,6 +3630,8 @@ export type TStartupConfig = {
    *  "Sync prompts" action in the connection tab; absent (falsy) for an older server. */
   langfusePromptManageAccess?: boolean;
   insightsEnabled?: boolean;
+  /** Whether the System 1 decision page is configured and on. */
+  systemOneEnabled?: boolean;
   /** Whether pull requests are active (on unless turned off, with a token and a repository scope);
    *  the header does not ask for a pull request without it. */
   pullRequestsEnabled?: boolean;
@@ -4383,6 +4391,22 @@ export const toolCallPreviewsConfigSchema = z.object({
 
 export type TToolCallPreviewsConfig = z.infer<typeof toolCallPreviewsConfigSchema>;
 
+/** The H2O decision service behind the System 1 page; only librechat.yaml sets it. */
+export const systemOneConfigSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    /** Root of the decision service, such as `http://127.0.0.1:8742`. */
+    baseURL: z.string().trim().url().optional(),
+    /** Bearer key for the service; a `${ENV_VAR}` reference is resolved on each request. */
+    apiKey: z.string().trim().min(1).optional(),
+    timeoutMs: z.number().int().min(1000).max(120_000).default(30_000),
+    /** Longest record, in characters, a request may carry. */
+    maxStateChars: z.number().int().min(1).max(200_000).default(20_000),
+  })
+  .strict();
+
+export type TSystemOneConfig = z.infer<typeof systemOneConfigSchema>;
+
 export const configSchema = z.object({
   version: z.string(),
   telemetry: telemetrySchema.optional(),
@@ -4404,6 +4428,7 @@ export const configSchema = z.object({
     })
     .strict()
     .optional(),
+  systemOne: systemOneConfigSchema.optional(),
   langfuse: langfuseConfigSchema.optional(),
   credentials: credentialsConfigSchema.optional(),
   memory: memorySchema.optional(),

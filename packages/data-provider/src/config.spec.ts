@@ -3216,6 +3216,45 @@ describe('GitHub comparison configuration', () => {
   });
 });
 
+describe('System 1 configuration', () => {
+  const parse = (systemOne: unknown) => configSchema.safeParse({ version: '1.0', systemOne });
+
+  it('stays off unless it is configured and enabled', () => {
+    expect(configSchema.parse({ version: '1.0' }).systemOne).toBeUndefined();
+    expect(configSchema.parse({ version: '1.0', systemOne: {} }).systemOne).toEqual({
+      enabled: false,
+      timeoutMs: 30_000,
+      maxStateChars: 20_000,
+    });
+  });
+
+  it('takes the service address, key and limits', () => {
+    const systemOne = {
+      enabled: true,
+      baseURL: 'http://127.0.0.1:8742',
+      apiKey: '${H2O_API_KEY}',
+      timeoutMs: 5000,
+      maxStateChars: 1000,
+    };
+    expect(configSchema.parse({ version: '1.0', systemOne }).systemOne).toEqual(systemOne);
+  });
+
+  it.each([
+    ['a baseURL that is not a URL', { baseURL: 'not a url' }],
+    ['a timeout under one second', { timeoutMs: 999 }],
+    ['a timeout over two minutes', { timeoutMs: 120_001 }],
+    ['a record limit of zero', { maxStateChars: 0 }],
+    ['an empty key', { apiKey: '' }],
+    ['an unknown setting', { model: 'other' }],
+  ])('rejects %s', (_name, systemOne) => {
+    expect(parse(systemOne).success).toBe(false);
+  });
+
+  it('is a librechat.yaml-only section, since its URL and key decide where a secret is sent', () => {
+    expect(BASE_ONLY_CONFIG_SECTIONS).toContain('systemOne');
+  });
+});
+
 describe('agent recursion limits', () => {
   it.each(['recursionLimit', 'maxRecursionLimit'])(
     '%s takes a whole number of at least 1',

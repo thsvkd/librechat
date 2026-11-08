@@ -1,0 +1,154 @@
+import React from 'react';
+import userEvent from '@testing-library/user-event';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { TSystemOneResponse } from 'librechat-data-provider';
+import SystemOneView from '../SystemOneView';
+
+type Decision = {
+  mutate: jest.Mock;
+  isLoading: boolean;
+  isError: boolean;
+  error: unknown;
+  data?: TSystemOneResponse;
+};
+
+const idle = (): Decision => ({
+  mutate: jest.fn(),
+  isLoading: false,
+  isError: false,
+  error: null,
+});
+
+let mockDecision: Decision;
+let mockStartupConfig: { systemOneEnabled?: boolean };
+
+jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: mockStartupConfig, isLoading: false }),
+  useSystemOneDecision: () => mockDecision,
+}));
+
+jest.mock('~/hooks', () => ({
+  useLocalize: () => (key: string, options?: Record<string, string | number>) =>
+    options ? `${key}:${Object.values(options).join(',')}` : key,
+  useDocumentTitle: () => undefined,
+}));
+
+jest.mock('~/hooks/Nav/useDrawerViewport', () => ({ __esModule: true, default: () => false }));
+
+jest.mock('~/components/Chat/Menus/OpenSidebar', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
+const answer: TSystemOneResponse = {
+  type: 'choice',
+  choice: 'p1',
+  confidence: 0.91,
+  probabilities: { p1: 0.91, p2: 0.07, p3: 0.02 },
+  input_tokens: 42,
+  latency_ms: 80,
+};
+
+function renderView() {
+  return render(
+    <MemoryRouter initialEntries={['/system1']}>
+      <Routes>
+        <Route path="/system1" element={<SystemOneView />} />
+        <Route path="/c/new" element={<div data-testid="new-chat" />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+async function fillForm(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByLabelText('com_system_one_record'), 'Checkout returns HTTP 500.');
+  await user.type(screen.getByLabelText('com_system_one_instructions'), 'Which priority?');
+  const names = screen.getAllByLabelText(/^com_system_one_option_name/);
+  const descriptions = screen.getAllByLabelText(/^com_system_one_option_description/);
+  await user.type(names[0], 'p1');
+  await user.type(descriptions[0], 'Revenue path down');
+  await user.type(names[1], 'p2');
+  await user.type(descriptions[1], 'Degraded');
+}
+
+describe('SystemOneView', () => {
+  beforeEach(() => {
+    mockDecision = idle();
+    mockStartupConfig = { systemOneEnabled: true };
+  });
+
+  it('sends users away when System 1 is off', () => {
+    mockStartupConfig = { systemOneEnabled: false };
+    renderView();
+    expect(screen.getByTestId('new-chat')).toBeInTheDocument();
+  });
+
+  it('keeps Ask disabled until the question is complete, then sends the request', async () => {
+    const user = userEvent.setup();
+    renderView();
+    const ask = screen.getByRole('button', { name: 'com_system_one_ask' });
+    expect(ask).toBeDisabled();
+    expect(screen.getByText('com_system_one_empty')).toBeInTheDocument();
+
+    await fillForm(user);
+    expect(ask).toBeEnabled();
+    await user.click(ask);
+
+    expect(mockDecision.mutate).toHaveBeenCalledWith({
+      state: 'Checkout returns HTTP 500.',
+      question: {
+        type: 'choice',
+        instructions: 'Which priority?',
+        criteria: { p1: 'Revenue path down', p2: 'Degraded' },
+      },
+    });
+  });
+
+  it('sends a yes or no question without options', async () => {
+    const user = userEvent.setup();
+    renderView();
+    await user.click(screen.getByRole('radio', { name: 'com_system_one_type_noul' }));
+    await user.type(screen.getByLabelText('com_system_one_record'), 'Refund approved.');
+    await user.type(screen.getByLabelText('com_system_one_instructions'), 'Is it final?');
+    await user.click(screen.getByRole('button', { name: 'com_system_one_ask' }));
+
+    expect(screen.queryByLabelText(/^com_system_one_option_name/)).not.toBeInTheDocument();
+    expect(mockDecision.mutate).toHaveBeenCalledWith({
+      state: 'Refund approved.',
+      question: { type: 'noul', instructions: 'Is it final?' },
+    });
+  });
+
+  it('shows the answer with each option and its probability', () => {
+    mockDecision.data = answer;
+    renderView();
+    expect(screen.getByText('p1', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByText('com_system_one_confidence:91')).toBeInTheDocument();
+    expect(screen.getByText('91%')).toBeInTheDocument();
+    expect(screen.getByText('7%')).toBeInTheDocument();
+  });
+
+  it('marks the form busy while the model answers', () => {
+    mockDecision.isLoading = true;
+    const { container } = renderView();
+    expect(container.querySelector('form')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: /com_system_one_asking/ })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['busy', 'com_system_one_error_busy'],
+    ['timeout', 'com_system_one_error_timeout'],
+    ['surprise', 'com_system_one_error_unavailable'],
+  ])('explains a %s failure and offers a retry', async (code, message) => {
+    const user = userEvent.setup();
+    mockDecision.isError = true;
+    mockDecision.error = { response: { data: { code } } };
+    renderView();
+    await fillForm(user);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    await user.click(screen.getByRole('button', { name: 'com_ui_retry' }));
+    expect(mockDecision.mutate).toHaveBeenCalledTimes(1);
+  });
+});
