@@ -181,9 +181,10 @@ const billingSubscriptionSchema: Schema<IBillingSubscription> = new Schema<IBill
       type: Date,
       required: true,
     },
+    /** Null parks the row: the runner never claims it (an unresolved first charge). */
     nextChargeAt: {
       type: Date,
-      required: true,
+      default: null,
     },
     failCount: {
       type: Number,
@@ -198,8 +199,8 @@ const billingSubscriptionSchema: Schema<IBillingSubscription> = new Schema<IBill
       type: Date,
       default: null,
     },
-    authKeyHash: {
-      type: String,
+    authKeyHashes: {
+      type: [String],
     },
     tenantId: {
       type: String,

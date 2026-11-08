@@ -42,6 +42,18 @@ function start(overrides: Partial<Parameters<typeof methods.startBillingSubscrip
   });
 }
 
+/** A started row whose first charge settled (periodStart set), leased again by a runner. */
+async function paidAndLeased() {
+  const started = await start();
+  await methods.settleBillingSubscription(
+    started!._id,
+    { periodEnd: started!.periodEnd, failCount: 0 },
+    { periodStart: now, nextChargeAt: now },
+  );
+  await methods.claimDueBillingSubscription(now, lease);
+  return started;
+}
+
 describe('billing subscription methods', () => {
   it('returns the billing key only on the charge-path reads', async () => {
     const started = await start();
@@ -85,7 +97,7 @@ describe('billing subscription methods', () => {
   });
 
   it('cancels only once the lease is free, drops the key, and blocks later settles', async () => {
-    const started = await start();
+    const started = await paidAndLeased();
     expect(await methods.cancelBillingSubscription(userId, now)).toBeNull();
     const canceled = await methods.cancelBillingSubscription(userId, afterLease);
     expect(canceled?.status).toBe('canceled');
@@ -105,11 +117,52 @@ describe('billing subscription methods', () => {
   });
 
   it('lets a canceled subscriber start again with a new key', async () => {
-    await start();
+    await paidAndLeased();
     await methods.cancelBillingSubscription(userId, afterLease);
-    const restarted = await start({ billingKey: 'bk_new', now: afterLease });
+    const restarted = await start({ billingKey: 'bk_new', authKeyHash: 'hash_2', now: afterLease });
     expect(restarted?.status).toBe('active');
     expect(restarted?.billingKey).toBe('bk_new');
+  });
+
+  it('refuses to cancel a pending first charge and keeps its key', async () => {
+    const started = await start();
+    await methods.settleBillingSubscription(
+      started!._id,
+      { periodEnd: started!.periodEnd, failCount: 0 },
+      { nextChargeAt: afterLease },
+    );
+
+    expect(await methods.cancelBillingSubscription(userId, afterLease)).toBeNull();
+    const raw = await mongoose.models.BillingSubscription.findById(started!._id)
+      .select('+billingKey')
+      .lean<{ status: string; billingKey?: string }>();
+    expect(raw).toMatchObject({ status: 'active', billingKey: 'bk_opaque' });
+  });
+
+  it('refuses a consumed authKey fingerprint in the start write, keeping the last 10', async () => {
+    const cycle = async (hash: string, at: Date) => {
+      const started = await start({ authKeyHash: hash, now: at, leaseUntil: at });
+      if (started) {
+        await methods.settleBillingSubscription(
+          started._id,
+          { periodEnd: started.periodEnd, failCount: 0 },
+          { periodStart: at },
+        );
+        await methods.cancelBillingSubscription(userId, at);
+      }
+      return started;
+    };
+    for (let i = 1; i <= 11; i++) {
+      expect(await cycle(`hash_${i}`, new Date(now.getTime() + i))).not.toBeNull();
+    }
+    const later = new Date(now.getTime() + 100);
+    expect(await cycle('hash_11', later)).toBeNull();
+    expect(await cycle('hash_2', later)).toBeNull();
+    const row = await mongoose.models.BillingSubscription.findOne({ userId }).lean<{
+      authKeyHashes: string[];
+    }>();
+    expect(row?.authKeyHashes).toEqual(Array.from({ length: 10 }, (_, i) => `hash_${i + 2}`));
+    expect(await cycle('hash_1', later)).not.toBeNull();
   });
 
   it('writes a subscription ledger row once per fixed id', async () => {

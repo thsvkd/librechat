@@ -63,16 +63,18 @@ export interface IBillingSubscription extends Document {
   periodStart?: Date | null;
   /** End of the paid period; the next renewal charges for the period starting here. */
   periodEnd: Date;
-  /** When the runner should next try to charge (period end, or a retry time after a failure). */
-  nextChargeAt: Date;
+  /** When the runner should next try to charge (period end, or a retry time after a failure);
+   *  null parks the row for an operator. */
+  nextChargeAt: Date | null;
   /** Charge failures since the last success; part of the per-attempt order id. */
   failCount: number;
   /** When a `past_due` subscription gets canceled if no charge succeeds before it. */
   graceUntil?: Date | null;
   /** Runner claim: only the holder may charge until it expires. */
   leaseUntil?: Date | null;
-  /** SHA-256 of the Toss `authKey` this key was issued from; refuses a replayed success URL. */
-  authKeyHash?: string;
+  /** SHA-256 of the last Toss `authKey`s this account consumed (capped); refuses a replayed
+   *  success URL. The raw key is never stored. */
+  authKeyHashes?: string[];
   tenantId?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -89,10 +91,10 @@ export type BillingSubscriptionRecord = {
   billingKey?: string;
   periodStart?: Date | null;
   periodEnd: Date;
-  nextChargeAt: Date;
+  nextChargeAt: Date | null;
   failCount: number;
   graceUntil?: Date | null;
-  authKeyHash?: string;
+  authKeyHashes?: string[];
 };
 
 /** Which charge attempt a settle belongs to; a settle that lost the race matches nothing. */
@@ -102,7 +104,7 @@ export type BillingSubscriptionPatch = {
   status?: BillingSubscriptionStatus;
   periodStart?: Date;
   periodEnd?: Date;
-  nextChargeAt?: Date;
+  nextChargeAt?: Date | null;
   failCount?: number;
   graceUntil?: Date | null;
   /** Drops the stored billing key (cancellation); nothing can charge the card afterwards. */
