@@ -184,6 +184,11 @@ describe('DELETE /api/billing/subscription', () => {
     const busy = await request(createApp()).delete('/api/billing/subscription');
     expect(busy.status).toBe(409);
     expect(busy.body).toEqual({ ok: false, code: 'renewal_in_progress' });
+
+    mockService.cancel.mockResolvedValueOnce({ ok: false, code: 'subscription_pending' });
+    const pending = await request(createApp()).delete('/api/billing/subscription');
+    expect(pending.status).toBe(409);
+    expect(pending.body).toEqual({ ok: false, code: 'subscription_pending' });
   });
 });
 
