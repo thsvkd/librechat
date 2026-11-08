@@ -222,6 +222,7 @@ export const AppService = async (params?: {
     webSearch,
     githubCompare: config.githubCompare,
     systemOne: config.systemOne,
+    billing: config.billing,
     timeouts: config.timeouts,
     mcpSettings,
     mcpAppSandbox,

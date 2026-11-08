@@ -123,6 +123,8 @@ export const BASE_ONLY_CONFIG_SECTIONS = [
   'turnstile',
   /** Its URL and key decide where the server sends a request and which secret goes along. */
   'systemOne',
+  /** Plan prices and credits decide what a card is charged; no stored override may change them. */
+  'billing',
 ] as const;
 /** Sections that may be stored in the tenant's base config document but must
  * not be overridden or tombstoned by role, group, or user config documents. */
