@@ -20,17 +20,28 @@ export interface TossBillingAuthRequest {
   failUrl: string;
 }
 
+/** What v2 `payment().requestPayment` takes: the amount is an object, unlike the v1 SDK. */
+interface TossV2PaymentRequest extends Omit<TossPaymentRequest, 'amount'> {
+  amount: { currency: 'KRW'; value: number };
+  windowTarget: 'self' | 'iframe';
+}
+
+type TossBillingAuthRequestWithTarget = TossBillingAuthRequest & { windowTarget: 'self' };
+
+/** The v2 standard SDK keeps every payment method on `payment({ customerKey })`; the object
+ *  `TossPayments(clientKey)` returns has no `requestPayment` of its own. */
 interface TossPaymentsClient {
-  requestPayment: (request: TossPaymentRequest) => Promise<void>;
-  payment?: (options: { customerKey: string }) => {
-    requestBillingAuth: (request: TossBillingAuthRequest) => Promise<void>;
+  payment: (options: { customerKey: string }) => {
+    requestPayment: (request: TossV2PaymentRequest) => Promise<void>;
+    requestBillingAuth: (request: TossBillingAuthRequestWithTarget) => Promise<void>;
   };
 }
 
 export interface TossPaymentsGlobal {
-  loadPaymentWidget?: unknown;
+  /** Customer key for a buyer with no account-bound key (the SDK's own constant). */
+  ANONYMOUS?: string;
   /** The SDK entry the payment-window flow uses. */
-  (clientKey: string): Promise<TossPaymentsClient>;
+  (clientKey: string): TossPaymentsClient | Promise<TossPaymentsClient>;
 }
 
 declare global {
@@ -95,8 +106,16 @@ export async function requestTossPayment(args: {
   request: TossPaymentRequest;
 }): Promise<void> {
   await loadTossSdk();
-  const tossPayments = (await window.TossPayments?.(args.clientKey)) as TossPaymentsClient;
-  await tossPayments.requestPayment(args.request);
+  const sdk = window.TossPayments as TossPaymentsGlobal;
+  const tossPayments = await sdk(args.clientKey);
+  /* `self` hands the whole page to Toss and back to successUrl/failUrl, as TopUpDialog expects.
+     The default iframe overlay would open inside our focus-trapped dialogs, which pull focus
+     back out of it. */
+  await tossPayments.payment({ customerKey: sdk.ANONYMOUS ?? '@@ANONYMOUS' }).requestPayment({
+    ...args.request,
+    amount: { currency: 'KRW', value: args.request.amount },
+    windowTarget: 'self',
+  });
 }
 
 /** Opens the Toss card-registration window for a subscription (v2 standard SDK). */
@@ -106,11 +125,14 @@ export async function requestTossBillingAuth(args: {
   request: TossBillingAuthRequest;
 }): Promise<void> {
   await loadTossSdk();
-  const tossPayments = (await window.TossPayments?.(args.clientKey)) as TossPaymentsClient;
+  const sdk = window.TossPayments as TossPaymentsGlobal;
+  const tossPayments = await sdk(args.clientKey);
   if (typeof tossPayments.payment !== 'function') {
     throw new Error('Toss SDK does not support billing auth');
   }
-  await tossPayments.payment({ customerKey: args.customerKey }).requestBillingAuth(args.request);
+  await tossPayments
+    .payment({ customerKey: args.customerKey })
+    .requestBillingAuth({ ...args.request, windowTarget: 'self' });
 }
 
 /** Reads the payment result query parameters Toss redirects `successUrl`/`failUrl` with. */

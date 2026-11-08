@@ -196,9 +196,8 @@ export function BillingSubscribeSuccess() {
 export function BillingFail() {
   const localize = useLocalize();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const { message } = readTossRedirect(`?${params.toString()}`);
 
+  /* The query string is anyone's to craft, so none of it becomes page copy. */
   return (
     <main className="bg-surface-primary flex min-h-screen items-center justify-center px-4">
       <div className="border-border-light bg-surface-primary flex w-full max-w-sm flex-col items-center gap-4 rounded-xl border p-8 text-center shadow-lg">
@@ -206,9 +205,7 @@ export function BillingFail() {
           {localize('com_ui_billing_payment_cancelled')}
         </h1>
         <p className="text-text-secondary text-sm">
-          {message != null && message.length <= 200
-            ? message
-            : localize('com_ui_billing_payment_cancelled_body')}
+          {localize('com_ui_billing_payment_cancelled_body')}
         </p>
         <Button variant="ghost" onClick={() => navigate('/c/new', { replace: true })}>
           {localize('com_ui_billing_back_to_chat')}

@@ -1,4 +1,70 @@
-import { readTossRedirect } from '../tossPayments';
+import { readTossRedirect, requestTossBillingAuth, requestTossPayment } from '../tossPayments';
+
+/** The v2 standard SDK: `TossPayments(clientKey)` returns an object with only `payment`, and the
+ *  payment methods live on `payment({ customerKey })`. There is deliberately no root
+ *  `requestPayment`, as in the real SDK. */
+function installSdk(anonymous: string | undefined = '@@ANONYMOUS') {
+  const requestPayment = jest.fn().mockResolvedValue(undefined);
+  const requestBillingAuth = jest.fn().mockResolvedValue(undefined);
+  const payment = jest.fn(() => ({ requestPayment, requestBillingAuth }));
+  const factory = jest.fn(() => ({ payment }));
+  window.TossPayments = Object.assign(factory, anonymous ? { ANONYMOUS: anonymous } : {});
+  return { factory, payment, requestPayment, requestBillingAuth };
+}
+
+afterEach(() => {
+  delete window.TossPayments;
+});
+
+describe('requestTossPayment', () => {
+  const request = {
+    method: 'CARD' as const,
+    amount: 5000,
+    orderId: 'lc_user_12345678_tail',
+    orderName: 'Top-up',
+    customerName: 'minji',
+    successUrl: 'https://app.example.com/billing/success',
+    failUrl: 'https://app.example.com/billing/fail',
+  };
+
+  it('pays through payment({ customerKey }) with the v2 amount object and a full-page hand-off', async () => {
+    const sdk = installSdk();
+    await requestTossPayment({ clientKey: 'test_ck_public', request });
+
+    expect(sdk.factory).toHaveBeenCalledWith('test_ck_public');
+    expect(sdk.payment).toHaveBeenCalledWith({ customerKey: '@@ANONYMOUS' });
+    expect(sdk.requestPayment).toHaveBeenCalledWith({
+      ...request,
+      amount: { currency: 'KRW', value: 5000 },
+      windowTarget: 'self',
+    });
+  });
+
+  it('falls back to the documented anonymous key when the SDK does not expose the constant', async () => {
+    const sdk = installSdk(undefined);
+    await requestTossPayment({ clientKey: 'test_ck_public', request });
+    expect(sdk.payment).toHaveBeenCalledWith({ customerKey: '@@ANONYMOUS' });
+  });
+});
+
+describe('requestTossBillingAuth', () => {
+  it('registers the card for the account key with a full-page hand-off', async () => {
+    const sdk = installSdk();
+    const request = {
+      method: 'CARD' as const,
+      successUrl: 'https://app.example.com/billing/subscribe/success',
+      failUrl: 'https://app.example.com/billing/fail',
+    };
+    await requestTossBillingAuth({
+      clientKey: 'test_ck_public',
+      customerKey: 'lc_cus_abc',
+      request,
+    });
+
+    expect(sdk.payment).toHaveBeenCalledWith({ customerKey: 'lc_cus_abc' });
+    expect(sdk.requestBillingAuth).toHaveBeenCalledWith({ ...request, windowTarget: 'self' });
+  });
+});
 
 describe('readTossRedirect', () => {
   it('reads the payment result parameters Toss appends to successUrl', () => {
