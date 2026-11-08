@@ -137,9 +137,13 @@ describe('createSystemOneHandler', () => {
     }
   });
 
-  it('reports an address that is no URL once references resolve as unavailable', async () => {
-    for (const unusable of ['${SYSTEM_ONE_TEST_UNSET_URL}', 'not a url']) {
-      const { status, json } = await run({ config: systemOne({ baseURL: unusable }) });
+  it('reports an address or key the environment leaves unusable as unavailable', async () => {
+    for (const unusable of [
+      { baseURL: '${SYSTEM_ONE_TEST_UNSET_URL}' },
+      { baseURL: 'not a url' },
+      { apiKey: '${SYSTEM_ONE_TEST_UNSET_KEY}' },
+    ]) {
+      const { status, json } = await run({ config: systemOne(unusable) });
       expect(status).toHaveBeenCalledWith(502);
       expect(json).toHaveBeenCalledWith({ code: 'unavailable' });
     }
