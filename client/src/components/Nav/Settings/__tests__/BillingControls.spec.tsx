@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TopUp } from '../BillingControls';
 
 jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key }));
@@ -15,8 +15,16 @@ jest.mock('~/components/Billing/TopUpDialog', () => {
   const title = 'top-up dialog';
   return {
     __esModule: true,
-    default: ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => (
-      <OGDialog open={open} onOpenChange={onOpenChange}>
+    default: ({
+      open,
+      onOpenChange,
+      triggerRef,
+    }: {
+      open: boolean;
+      onOpenChange: (open: boolean) => void;
+      triggerRef?: React.RefObject<HTMLElement | null>;
+    }) => (
+      <OGDialog open={open} onOpenChange={onOpenChange} triggerRef={triggerRef}>
         <OGDialogContent>
           <OGDialogTitle>{title}</OGDialogTitle>
         </OGDialogContent>
@@ -34,5 +42,16 @@ describe('TopUp', () => {
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByText('top-up dialog')).toBeInTheDocument();
+  });
+
+  it('returns focus to the button when the dialog closes', async () => {
+    render(<TopUp />);
+    const opener = screen.getByRole('button', { name: 'com_ui_billing_top_up' });
+
+    fireEvent.click(opener);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 });

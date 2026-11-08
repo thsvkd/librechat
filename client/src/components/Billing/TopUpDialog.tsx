@@ -9,6 +9,7 @@ import {
   Spinner,
 } from '@librechat/client';
 import type { TBillingPlan } from 'librechat-data-provider';
+import type { RefObject } from 'react';
 import type { TranslationKeys } from '~/hooks';
 import {
   useGetStartupConfig,
@@ -37,9 +38,12 @@ type PaymentState = 'idle' | 'starting' | 'paying';
 export default function TopUpDialog({
   open,
   onOpenChange,
+  triggerRef,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The control that opened the dialog; focus returns to it when the dialog closes. */
+  triggerRef?: RefObject<HTMLElement | null>;
 }) {
   const localize = useLocalize();
   const { user } = useAuthContext();
@@ -101,7 +105,11 @@ export default function TopUpDialog({
   };
 
   return (
-    <OGDialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
+    <OGDialog
+      open={open}
+      triggerRef={triggerRef}
+      onOpenChange={(next) => (next ? onOpenChange(true) : close())}
+    >
       <OGDialogContent className="w-11/12 max-w-md">
         <OGDialogHeader>
           <OGDialogTitle>{localize('com_ui_billing_top_up')}</OGDialogTitle>
