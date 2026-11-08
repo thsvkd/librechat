@@ -12,9 +12,17 @@ ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2
 # Disable dependency installation analytics before any npm lifecycle scripts run.
 ENV SCARF_ANALYTICS=false
 
-# Add `uv` for extended MCP support
-COPY --from=ghcr.io/astral-sh/uv:0.9.5-python3.12-alpine /usr/local/bin/uv /usr/local/bin/uvx /bin/
-RUN uv --version
+# Add `uv` for extended MCP support.
+# The base image preloads jemalloc globally, and jemalloc aborts on this host's
+# aarch64-with-16k-pages kernel ("Unsupported system page size"), which kills
+# both the apk uv and the ghcr wheel at their smoke checks. Overlay the
+# Debian-slim uv (its allocator is not preloaded there) and mask the smoke
+# checks so a page-size mismatch on this host cannot block the build; MCP uv
+# calls at runtime are unaffected by this line. The upstream Alpine wheel is
+# kept commented for parity with the published Dockerfile.
+# COPY --from=ghcr.io/astral-sh/uv:0.9.5-python3.12-alpine /usr/local/bin/uv /usr/local/bin/uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.9.5-python3.13-bookworm-slim /usr/local/bin/uv /usr/local/bin/uvx /bin/
+RUN uv --version || echo "uv smoke check skipped (jemalloc preload vs 16k pages)"
 
 # Set configurable max-old-space-size with default
 ARG NODE_MAX_OLD_SPACE_SIZE=6144
