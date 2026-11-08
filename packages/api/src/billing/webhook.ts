@@ -3,7 +3,7 @@ import crypto from 'crypto';
 /**
  * Verifies a Toss Payments webhook body against the `tosspayments-webhook-signature` header.
  * The header carries one or more comma-separated `v1:<base64>` HMAC-SHA256 signatures over
- * `${transmissionTime}.${rawBody}`, keyed with the webhook security key; several arrive at once
+ * `${rawBody}:${transmissionTime}`, keyed with the webhook security key (developer center, API keys, 보안 키); several arrive at once
  * during key rotation, so any valid match accepts. Fails closed on missing inputs and never
  * throws, so an unauthenticated body cannot reach a log or the parser behind this check.
  */
@@ -24,7 +24,7 @@ export function verifyWebhookSignature({
 
   const expected = crypto
     .createHmac('sha256', securityKey)
-    .update(`${transmissionTime}.${rawBody}`)
+    .update(`${rawBody}:${transmissionTime}`)
     .digest();
 
   const candidates = signatureHeader.split(',');

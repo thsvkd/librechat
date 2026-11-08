@@ -2,10 +2,10 @@ import crypto from 'crypto';
 import { verifyWebhookSignature } from './webhook';
 
 /** Mirrors the documented Toss shape: one or more `v1:<base64>` signatures over
- *  `${transmissionTime}.${rawBody}`, HMAC-SHA256 keyed with the webhook security key. */
+ *  `${rawBody}:${transmissionTime}`, HMAC-SHA256 keyed with the webhook security key. */
 function sign(body: string, transmissionTime: string, secret: string, extra = false): string {
   const mac = (key: string) =>
-    `v1:${crypto.createHmac('sha256', key).update(`${transmissionTime}.${body}`).digest('base64')}`;
+    `v1:${crypto.createHmac('sha256', key).update(`${body}:${transmissionTime}`).digest('base64')}`;
   const primary = mac(secret);
   return extra ? `${primary},${mac('wrong-key')}` : primary;
 }
@@ -97,5 +97,19 @@ describe('verifyWebhookSignature', () => {
         securityKey: '',
       }),
     ).toBe(false);
+  });
+
+  /** Expected value computed outside this codebase (Python hmac) over the documented
+   *  `{payload}:{tosspayments-webhook-transmission-time}` string; also checked against a real
+   *  Toss test webhook. Guards against the spec mirroring the implementation's own assumption. */
+  it('matches an independently computed signature for the documented string', () => {
+    expect(
+      verifyWebhookSignature({
+        rawBody: '{"eventType":"PAYMENT_STATUS_CHANGED","data":{"orderId":"o"}}',
+        signatureHeader: 'v1:N1P79ghA2ddOJqFnmnjEVrBuecmW0hg7NGwSL9MycIs=',
+        transmissionTime: '2026-11-09T02:15:32+09:00',
+        securityKey: 'vector-key',
+      }),
+    ).toBe(true);
   });
 });
