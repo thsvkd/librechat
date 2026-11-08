@@ -94,7 +94,7 @@ export function createRefundCredits(deps: RefundDependencies) {
       ...(cancelAmountKrw != null ? { cancelAmount: cancelAmountKrw } : {}),
     });
     if (!canceled.ok) {
-      if (canceled.code === 'network') {
+      if (canceled.code === 'network' || canceled.code === 'unavailable') {
         return { ok: false, code: 'toss_unavailable' };
       }
       /* `already processed` style rejects (REJECT_* / 4xx) come back as `rejected`; the caller

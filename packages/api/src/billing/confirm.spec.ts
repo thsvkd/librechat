@@ -73,6 +73,21 @@ describe('createConfirmPayment', () => {
     expect(toss.confirmPayment).not.toHaveBeenCalled();
   });
 
+  it('keeps the order pending when Toss answers 5xx (outcome unknown)', async () => {
+    const { deps } = makeDeps({
+      order: pendingOrder,
+      toss: {
+        confirmPayment: jest
+          .fn()
+          .mockResolvedValue({ ok: false, code: 'unavailable', status: 503 }),
+      },
+    });
+    const confirm = createConfirmPayment(deps);
+
+    await expect(confirm(args)).rejects.toMatchObject({ code: 'toss_unavailable' });
+    expect(deps.markFailed).not.toHaveBeenCalled();
+  });
+
   it('never payment-confirms a billing-key subscription order', async () => {
     const { toss, deps } = makeDeps({ order: pendingOrder });
     const confirm = createConfirmPayment(deps);

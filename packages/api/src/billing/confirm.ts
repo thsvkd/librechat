@@ -94,7 +94,7 @@ export function createConfirmPayment(deps: ConfirmDependencies) {
     });
 
     if (!confirmed.ok) {
-      if (confirmed.code === 'network') {
+      if (confirmed.code === 'network' || confirmed.code === 'unavailable') {
         /* Transport failure: the payment may or may not be confirmed upstream. Do NOT mark the
            order failed — a retry (client or webhook) resolves it. */
         throw new TossUnavailableError();
