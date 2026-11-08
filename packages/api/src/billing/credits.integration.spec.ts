@@ -53,11 +53,20 @@ function fakeToss() {
 
 /** The same binding api/server/services/billingConfirmService.js does, against the real
  *  data-schemas methods, so the fence is exercised with Mongoose casting and the real filter. */
-function wire(toss: TossClient) {
+function wire(toss: TossClient, opts: { failBalanceOnce?: boolean } = {}) {
+  let failBalance = opts.failBalanceOnce === true;
   const grantCredits = createGrantCredits({
     markCredited: (orderId, transactionId) =>
       methods.markBillingOrderCredited(orderId, transactionId),
-    updateBalance: ({ user, incrementValue }) => methods.updateBalance({ user, incrementValue }),
+    releaseCredit: (orderId, transactionId) =>
+      methods.releaseBillingOrderCredit(orderId, transactionId),
+    updateBalance: async ({ user, incrementValue }) => {
+      if (failBalance) {
+        failBalance = false;
+        throw new Error('transient balance failure');
+      }
+      return methods.updateBalance({ user, incrementValue });
+    },
     recordTransaction: async ({ user, credits, orderId }) => {
       await methods.createTransaction({
         user,
@@ -184,6 +193,40 @@ describe('top-up confirm → grant against the real data-schemas methods', () =>
     await expect(confirmPayment(order)).resolves.toEqual({ ok: true, status: 'credited' });
     expect(await balanceOf(order.userId)).toBe(CREDITS);
     expect((await methods.findBillingOrderByOrderId(order.orderId))?.status).toBe('credited');
+  });
+});
+
+describe('grant fence release against the real data-schemas methods', () => {
+  it('reverts to confirmed when the balance write fails, so the next confirm credits once', async () => {
+    const order = await pendingOrder();
+    const toss = fakeToss();
+    const failing = wire(toss, { failBalanceOnce: true });
+
+    await expect(failing.confirmPayment(order)).rejects.toThrow('transient balance failure');
+    const stuck = await methods.findBillingOrderByOrderId(order.orderId);
+    expect(stuck?.status).toBe('confirmed');
+    expect(stuck?.creditedTxId ?? null).toBeNull();
+    expect(await balanceOf(order.userId)).toBe(0);
+
+    await expect(failing.confirmPayment(order)).resolves.toEqual({ ok: true, status: 'credited' });
+    await expect(failing.confirmPayment(order)).resolves.toEqual({
+      ok: true,
+      status: 'already_credited',
+    });
+    expect(await balanceOf(order.userId)).toBe(CREDITS);
+    expect(await ledgerRows(order.orderId, 'paymentTopup')).toHaveLength(1);
+  });
+
+  it("cannot undo a grant another caller's token completed", async () => {
+    const order = await pendingOrder();
+    await wire(fakeToss()).confirmPayment(order);
+    const stored = await methods.findBillingOrderByOrderId(order.orderId);
+
+    const otherToken = new mongoose.Types.ObjectId().toString();
+    await expect(methods.releaseBillingOrderCredit(order.orderId, otherToken)).resolves.toBe(false);
+    const after = await methods.findBillingOrderByOrderId(order.orderId);
+    expect(after?.status).toBe('credited');
+    expect(after?.creditedTxId?.toString()).toBe(stored?.creditedTxId?.toString());
   });
 });
 

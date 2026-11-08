@@ -89,6 +89,12 @@ export interface BillingMethods {
    * purely as the fence token — the ledger row itself gets its own document id.
    */
   markBillingOrderCredited: (orderId: string, creditedTxId: string) => Promise<boolean>;
+  /**
+   * Undoes a grant fence whose balance write failed: `credited → confirmed` and clears
+   * `creditedTxId`, only while the row still carries this caller's token, so it can never undo a
+   * grant another caller completed. True when it reverted the row.
+   */
+  releaseBillingOrderCredit: (orderId: string, creditedTxId: string) => Promise<boolean>;
   markBillingOrderFailed: (orderId: string, failureCode: string) => Promise<boolean>;
   /** Applies a webhook lifecycle state; refuses to move a `credited` order backwards. */
   setBillingOrderLifecycle: (
@@ -271,6 +277,17 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
       { new: true },
     ).lean<IBillingOrder>();
     return doc != null;
+  }
+
+  async function releaseBillingOrderCredit(
+    orderId: string,
+    creditedTxId: string,
+  ): Promise<boolean> {
+    const result = await mongoose.models.BillingOrder.updateOne(
+      { orderId, status: 'credited', creditedTxId },
+      { $set: { status: 'confirmed', creditedTxId: null } },
+    );
+    return result.modifiedCount > 0;
   }
 
   async function markBillingOrderFailed(orderId: string, failureCode: string): Promise<boolean> {
@@ -559,6 +576,7 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
     findUnsettledTopupOrders,
     markBillingOrderConfirmed,
     markBillingOrderCredited,
+    releaseBillingOrderCredit,
     markBillingOrderFailed,
     setBillingOrderLifecycle,
     addBillingOrderCanceledAmount,
