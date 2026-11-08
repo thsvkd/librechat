@@ -10,7 +10,11 @@ import {
 } from '@librechat/client';
 import type { TBillingPlan } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
-import { useCreateBillingOrderMutation, useGetStartupConfig } from '~/data-provider';
+import {
+  useGetStartupConfig,
+  useCreateBillingOrderMutation,
+  useGetBillingSubscriptionQuery,
+} from '~/data-provider';
 import { billingRedirectUrl, requestTossPayment } from '~/utils/tossPayments';
 import { useAuthContext, useLocalize } from '~/hooks';
 
@@ -41,6 +45,13 @@ export default function TopUpDialog({
   const { user } = useAuthContext();
   const { data: startupConfig } = useGetStartupConfig();
   const createOrder = useCreateBillingOrderMutation();
+  const subscriptionQuery = useGetBillingSubscriptionQuery({
+    enabled: open && startupConfig?.billing?.subscriptions === true,
+  });
+  /* Renewals reset the balance to the plan amount, so bought credits do not carry over. */
+  const subscribed =
+    subscriptionQuery.data?.subscription != null &&
+    subscriptionQuery.data.subscription.status !== 'canceled';
 
   const [state, setState] = useState<PaymentState>('idle');
   const [errorCode, setErrorCode] = useState<TranslationKeys | null>(null);
@@ -96,6 +107,12 @@ export default function TopUpDialog({
           <OGDialogTitle>{localize('com_ui_billing_top_up')}</OGDialogTitle>
           <OGDialogDescription>{localize('com_ui_billing_top_up_description')}</OGDialogDescription>
         </OGDialogHeader>
+
+        {subscribed && (
+          <p className="text-text-secondary text-sm" role="note">
+            {localize('com_ui_billing_top_up_subscriber_notice')}
+          </p>
+        )}
 
         {errorCode != null && (
           <p className="text-text-destructive text-sm" role="alert">

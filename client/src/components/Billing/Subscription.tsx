@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Button, Skeleton, Spinner } from '@librechat/client';
 import type { TBillingPlan, TBillingSubscription } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
@@ -30,6 +30,9 @@ function statusText(
   if (subscription.status === 'canceled') {
     return localize('com_ui_billing_subscription_canceled');
   }
+  if (subscription.pending) {
+    return localize('com_ui_billing_subscription_pending');
+  }
   return localize('com_ui_billing_subscription_active', { 0: formatDate(subscription.periodEnd) });
 }
 
@@ -47,6 +50,7 @@ export default function Subscription() {
   const [opening, setOpening] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [errorKey, setErrorKey] = useState<TranslationKeys | null>(null);
+  const resetNoticeId = useId();
 
   const billing = startupConfig?.billing;
   const plans: TBillingPlan[] = (billing?.plans ?? []).filter(
@@ -98,7 +102,13 @@ export default function Subscription() {
     setErrorKey(null);
     cancelSubscription.mutate(undefined, {
       onSuccess: () => setConfirmingCancel(false),
-      onError: () => setErrorKey('com_ui_billing_subscription_cancel_failed'),
+      onError: (error) =>
+        setErrorKey(
+          (error as { response?: { data?: { code?: unknown } } })?.response?.data?.code ===
+            'renewal_in_progress'
+            ? 'com_ui_billing_subscription_cancel_busy'
+            : 'com_ui_billing_subscription_cancel_failed',
+        ),
     });
   };
 
@@ -154,6 +164,12 @@ export default function Subscription() {
       )}
 
       {!live && plans.length > 0 && (
+        <p className="text-text-secondary text-xs" id={resetNoticeId}>
+          {localize('com_ui_billing_subscription_reset_notice')}
+        </p>
+      )}
+
+      {!live && plans.length > 0 && (
         <ul className="flex flex-col gap-2">
           {plans.map((plan) => (
             <li
@@ -171,7 +187,12 @@ export default function Subscription() {
                   })}
                 </span>
               </span>
-              <Button size="sm" disabled={opening} onClick={() => subscribe(plan)}>
+              <Button
+                size="sm"
+                disabled={opening}
+                aria-describedby={resetNoticeId}
+                onClick={() => subscribe(plan)}
+              >
                 {localize('com_ui_billing_subscribe')}
               </Button>
             </li>

@@ -98,6 +98,8 @@ const subscribeErrorKeys: Record<string, TranslationKeys> = {
   charge_rejected: 'com_ui_billing_subscription_error_charge',
   billing_auth_rejected: 'com_ui_billing_subscription_error_auth',
   toss_unavailable: 'com_ui_billing_subscription_error_unavailable',
+  subscription_pending: 'com_ui_billing_subscription_error_pending',
+  auth_key_reused: 'com_ui_billing_subscription_error_reused',
 };
 
 function subscribeErrorKey(error: unknown): TranslationKeys {
@@ -132,6 +134,8 @@ export function BillingSubscribeSuccess() {
     const planId = params.get('planId');
     const authKey = params.get('authKey');
     const customerKey = params.get('customerKey');
+    /* The keys are single-use secrets; drop them from the address bar and history first. */
+    navigate('/billing/subscribe/success', { replace: true });
     if (!planId || !authKey || !customerKey) {
       setPhase('failed');
       return;
@@ -143,7 +147,7 @@ export function BillingSubscribeSuccess() {
         setErrorKey(subscribeErrorKey(error));
         setPhase('failed');
       });
-  }, [params, startSubscription]);
+  }, [params, navigate, startSubscription]);
 
   return (
     <main className="bg-surface-primary flex min-h-screen items-center justify-center px-4">
