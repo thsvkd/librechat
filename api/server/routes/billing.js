@@ -143,6 +143,9 @@ const subscriptionFailureStatus = {
   unknown_plan: 400,
   customer_key_mismatch: 400,
   already_subscribed: 409,
+  subscription_pending: 409,
+  auth_key_reused: 409,
+  renewal_in_progress: 409,
   not_subscribed: 404,
   billing_auth_rejected: 402,
   charge_rejected: 402,
@@ -234,7 +237,9 @@ router.delete('/subscription', requireJwtAuth, async (req, res) => {
     if (outcome.ok) {
       return res.status(200).json({ subscription: outcome.subscription });
     }
-    return res.status(404).json({ ok: false, code: outcome.code });
+    return res
+      .status(subscriptionFailureStatus[outcome.code] ?? 404)
+      .json({ ok: false, code: outcome.code });
   } catch (error) {
     logger.error('[billing/subscription] Failed to cancel subscription', error);
     return res.status(500).json({ ok: false, code: 'subscription_cancel_failed' });
