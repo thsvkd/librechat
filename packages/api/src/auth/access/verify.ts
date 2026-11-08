@@ -70,8 +70,10 @@ export async function verifyAccessJwt(
     return fail('rejected');
   }
   const email = (payload as { email?: unknown }).email;
-  if (typeof email !== 'string' || email.trim().length === 0) {
+  /** Printable ASCII only: lowercasing non-ASCII can fold a lookalike (the Kelvin sign in
+   *  `admKin@`) onto another account's address, and Access never pads or encodes an email. */
+  if (typeof email !== 'string' || !/^[\x21-\x7e]+$/.test(email)) {
     return fail('email');
   }
-  return { ok: true, value: { email: email.trim() } };
+  return { ok: true, value: { email } };
 }
