@@ -144,6 +144,8 @@ export enum MutationKeys {
   billingCreateOrder = 'billingCreateOrder',
   /** Exchanges a Toss paymentKey for granted credits */
   billingConfirmPayment = 'billingConfirmPayment',
+  /** Settles the caller's recent top-ups whose browser never returned to confirm them */
+  billingReconcile = 'billingReconcile',
   /** Issues a billing key and charges the first subscription period */
   billingStartSubscription = 'billingStartSubscription',
   billingCancelSubscription = 'billingCancelSubscription',

@@ -18,6 +18,7 @@ import {
 } from '~/data-provider';
 import { billingRedirectUrl, requestTossPayment } from '~/utils/tossPayments';
 import { useAuthContext, useLocalize } from '~/hooks';
+import useReconcile from './useReconcile';
 
 const krw = new Intl.NumberFormat('ko-KR', {
   style: 'currency',
@@ -33,7 +34,8 @@ type PaymentState = 'idle' | 'starting' | 'paying';
  * Buys a configured credit plan with Toss Payments: the server creates the order (it owns the
  * price), the SDK opens the payment window, and Toss redirects the browser to `/billing/success`
  * where confirm grants the credits. Opening the window is a full page hand-off, so this dialog
- * simply waits for the redirect; the server webhook covers a browser that never returns.
+ * simply waits for the redirect. A browser that never returned is settled by the reconcile call
+ * each time the dialog opens (and once per app mount).
  */
 export default function TopUpDialog({
   open,
@@ -49,6 +51,7 @@ export default function TopUpDialog({
   const { user } = useAuthContext();
   const { data: startupConfig } = useGetStartupConfig();
   const createOrder = useCreateBillingOrderMutation();
+  useReconcile(open);
   const subscriptionQuery = useGetBillingSubscriptionQuery({
     enabled: open && startupConfig?.billing?.subscriptions === true,
   });

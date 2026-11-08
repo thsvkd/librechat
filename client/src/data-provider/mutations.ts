@@ -2184,3 +2184,23 @@ export const useConfirmBillingPaymentMutation = (): UseMutationResult<
     },
   );
 };
+
+/** Settles the caller's recent top-ups whose browser never returned to confirm them; refreshes
+ *  the balance only when something was actually credited. */
+export const useReconcileBillingMutation = (): UseMutationResult<
+  t.TReconcileBillingResponse,
+  unknown,
+  void,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation(() => dataService.reconcileBillingOrders(), {
+    mutationKey: [MutationKeys.billingReconcile],
+    onSuccess: (data) => {
+      if (data.credited > 0) {
+        queryClient.invalidateQueries({ queryKey: [QueryKeys.balance] });
+        queryClient.invalidateQueries({ queryKey: [QueryKeys.billingOrders] });
+      }
+    },
+  });
+};

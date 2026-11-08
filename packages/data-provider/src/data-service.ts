@@ -375,6 +375,10 @@ export function confirmBillingPayment(payload: {
   return request.post(endpoints.billingConfirm(), payload);
 }
 
+export function reconcileBillingOrders(): Promise<t.TReconcileBillingResponse> {
+  return request.post(endpoints.billingReconcile());
+}
+
 export function getBillingSubscription(): Promise<t.TBillingSubscriptionResponse> {
   return request.get(endpoints.billingSubscription());
 }
