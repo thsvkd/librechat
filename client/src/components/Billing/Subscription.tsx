@@ -36,6 +36,11 @@ function statusText(
   return localize('com_ui_billing_subscription_active', { 0: formatDate(subscription.periodEnd) });
 }
 
+const cancelErrorKeys: Record<string, TranslationKeys> = {
+  renewal_in_progress: 'com_ui_billing_subscription_cancel_busy',
+  subscription_pending: 'com_ui_billing_subscription_error_pending',
+};
+
 /**
  * Recurring card subscription for the settings billing section: the plan list when the user has
  * no live subscription, otherwise its status and a cancel action. Subscribing opens the Toss
@@ -75,6 +80,8 @@ export default function Subscription() {
 
   const { subscription, customerKey } = subscriptionQuery.data;
   const live = subscription != null && subscription.status !== 'canceled';
+  /* A pending first charge may already be captured; canceling would drop the key it settles on. */
+  const cancellable = live && !subscription.pending;
 
   const subscribe = async (plan: TBillingPlan) => {
     setOpening(true);
@@ -102,13 +109,10 @@ export default function Subscription() {
     setErrorKey(null);
     cancelSubscription.mutate(undefined, {
       onSuccess: () => setConfirmingCancel(false),
-      onError: (error) =>
-        setErrorKey(
-          (error as { response?: { data?: { code?: unknown } } })?.response?.data?.code ===
-            'renewal_in_progress'
-            ? 'com_ui_billing_subscription_cancel_busy'
-            : 'com_ui_billing_subscription_cancel_failed',
-        ),
+      onError: (error) => {
+        const code = (error as { response?: { data?: { code?: string } } })?.response?.data?.code;
+        setErrorKey(cancelErrorKeys[code ?? ''] ?? 'com_ui_billing_subscription_cancel_failed');
+      },
     });
   };
 
@@ -126,7 +130,7 @@ export default function Subscription() {
         </p>
       )}
 
-      {live && !confirmingCancel && (
+      {cancellable && !confirmingCancel && (
         <Button
           size="sm"
           variant="outline"
@@ -137,7 +141,7 @@ export default function Subscription() {
         </Button>
       )}
 
-      {live && confirmingCancel && (
+      {cancellable && confirmingCancel && (
         <div role="group" aria-label={localize('com_ui_billing_subscription_cancel')}>
           <p className="text-text-primary mb-2 text-sm">
             {localize('com_ui_billing_subscription_cancel_confirm')}

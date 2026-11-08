@@ -168,6 +168,23 @@ describe('Subscription', () => {
 
     expect(screen.getByText(/Your first payment is being confirmed/)).toBeInTheDocument();
     expect(screen.queryByText(/renews on/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel subscription' })).not.toBeInTheDocument();
+  });
+
+  it('explains a cancel refused because the first payment is still pending', () => {
+    mockSubscriptionQuery.mockReturnValue(loaded(active));
+    mockCancel.mockImplementation((_vars, options: { onError: (error: unknown) => void }) =>
+      options.onError({ response: { data: { code: 'subscription_pending' } } }),
+    );
+    render(<Subscription />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+    const group = screen.getByRole('group', { name: 'Cancel subscription' });
+    fireEvent.click(group.querySelector('button') as HTMLButtonElement);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Your first payment is still being confirmed.',
+    );
   });
 
   it('asks to retry in a moment when a renewal holds the subscription', () => {
