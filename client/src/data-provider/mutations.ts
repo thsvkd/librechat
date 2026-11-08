@@ -2127,6 +2127,43 @@ export const useCreateBillingOrderMutation = (): UseMutationResult<
   });
 };
 
+/** Issues the billing key from the Toss billing-auth redirect and charges the first period. */
+export const useStartBillingSubscriptionMutation = (): UseMutationResult<
+  { subscription: t.TBillingSubscription },
+  unknown,
+  t.TStartBillingSubscriptionRequest,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation(
+    (payload: t.TStartBillingSubscriptionRequest) => dataService.startBillingSubscription(payload),
+    {
+      mutationKey: [MutationKeys.billingStartSubscription],
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: [QueryKeys.billingSubscription] });
+        queryClient.invalidateQueries({ queryKey: [QueryKeys.balance] });
+        queryClient.invalidateQueries({ queryKey: [QueryKeys.billingOrders] });
+      },
+    },
+  );
+};
+
+/** Stops renewals; credits already granted for the current period stay. */
+export const useCancelBillingSubscriptionMutation = (): UseMutationResult<
+  { subscription: t.TBillingSubscription },
+  unknown,
+  void,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation(() => dataService.cancelBillingSubscription(), {
+    mutationKey: [MutationKeys.billingCancelSubscription],
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [QueryKeys.billingSubscription] });
+    },
+  });
+};
+
 /** Exchanges a Toss paymentKey for granted credits and refreshes the balance everywhere. */
 export const useConfirmBillingPaymentMutation = (): UseMutationResult<
   t.TConfirmBillingPaymentResponse,

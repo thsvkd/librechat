@@ -31,6 +31,22 @@ export const useGetUserBalance = (
   });
 };
 
+/** The caller's recurring subscription; only fetched where subscriptions are advertised. */
+export const useGetBillingSubscriptionQuery = (
+  config?: UseQueryOptions<t.TBillingSubscriptionResponse>,
+): QueryObserverResult<t.TBillingSubscriptionResponse> => {
+  const queriesEnabled = useRecoilValue<boolean>(store.queriesEnabled);
+  return useQuery<t.TBillingSubscriptionResponse>(
+    [QueryKeys.billingSubscription],
+    () => dataService.getBillingSubscription(),
+    {
+      refetchOnWindowFocus: false,
+      ...config,
+      enabled: (config?.enabled ?? true) === true && queriesEnabled,
+    },
+  );
+};
+
 /** The caller's payment orders; only fetched where billing is advertised. */
 export const useGetBillingOrdersQuery = (
   config?: UseQueryOptions<{ orders: t.TBillingOrderRecord[] }>,

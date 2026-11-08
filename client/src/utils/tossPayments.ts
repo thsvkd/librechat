@@ -12,8 +12,19 @@ export interface TossPaymentRequest {
   failUrl: string;
 }
 
+/** Card registration for recurring billing; Toss redirects to `successUrl` with `authKey` and
+ *  `customerKey`, which the server exchanges for a billing key. */
+export interface TossBillingAuthRequest {
+  method: 'CARD';
+  successUrl: string;
+  failUrl: string;
+}
+
 interface TossPaymentsClient {
   requestPayment: (request: TossPaymentRequest) => Promise<void>;
+  payment?: (options: { customerKey: string }) => {
+    requestBillingAuth: (request: TossBillingAuthRequest) => Promise<void>;
+  };
 }
 
 export interface TossPaymentsGlobal {
@@ -71,6 +82,13 @@ export function loadTossSdk(): Promise<void> {
   return sdkPromise;
 }
 
+/** Where Toss redirects the browser after its window; the BillingRedirect pages own that half.
+ *  `path` is relative to `/billing/` (e.g. `success`, `fail`, `subscribe/success`). */
+export function billingRedirectUrl(path: string): string {
+  const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
+  return `${window.location.origin}${base}/billing/${path}`;
+}
+
 /** Opens the Toss payment window for an order the server already created. */
 export async function requestTossPayment(args: {
   clientKey: string;
@@ -79,6 +97,20 @@ export async function requestTossPayment(args: {
   await loadTossSdk();
   const tossPayments = (await window.TossPayments?.(args.clientKey)) as TossPaymentsClient;
   await tossPayments.requestPayment(args.request);
+}
+
+/** Opens the Toss card-registration window for a subscription (v2 standard SDK). */
+export async function requestTossBillingAuth(args: {
+  clientKey: string;
+  customerKey: string;
+  request: TossBillingAuthRequest;
+}): Promise<void> {
+  await loadTossSdk();
+  const tossPayments = (await window.TossPayments?.(args.clientKey)) as TossPaymentsClient;
+  if (typeof tossPayments.payment !== 'function') {
+    throw new Error('Toss SDK does not support billing auth');
+  }
+  await tossPayments.payment({ customerKey: args.customerKey }).requestBillingAuth(args.request);
 }
 
 /** Reads the payment result query parameters Toss redirects `successUrl`/`failUrl` with. */

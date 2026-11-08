@@ -44,6 +44,8 @@ export interface SettingsContextValue {
   /** True only when the server advertises purchasable plans, so a top-up entry appears where
    *  payment actually works. */
   billingEnabled: boolean;
+  /** True only when the server advertises recurring card subscriptions. */
+  subscriptionsEnabled: boolean;
   hasAnyPersonalizationFeature: boolean;
   hasMemoryOptOut: boolean;
   hasStatefulCodeSessions: boolean;
