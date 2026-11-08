@@ -7,7 +7,14 @@ export type TossFailureCode =
   | 'rejected'
   | 'unauthorized'
   | 'network'
+  /** 5xx, 409 (in progress) or 429: Toss may or may not have acted, so retry the same request. */
+  | 'unavailable'
   | 'malformed_response';
+
+/** Failures that say nothing about whether Toss acted: retry with the same Idempotency-Key. */
+export function isUncertainFailure(code: TossFailureCode): boolean {
+  return code === 'network' || code === 'unavailable' || code === 'malformed_response';
+}
 
 /** Whether a rejected confirm means "this payment will never succeed" (fail the order) versus a
  *  state that could resolve on retry. `not_found` is terminal for confirm: Toss answers 404 when
@@ -146,6 +153,9 @@ export function createTossClient(deps: {
       json = null;
     }
 
+    if (response.status >= 500 || response.status === 409 || response.status === 429) {
+      return { ok: false, code: 'unavailable', status: response.status };
+    }
     if (!response.ok) {
       return { ok: false, code: 'rejected', status: response.status };
     }

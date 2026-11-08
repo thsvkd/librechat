@@ -1,4 +1,5 @@
-import { createTossClient } from './toss';
+import type { TossFailureCode } from './toss';
+import { createTossClient, isUncertainFailure } from './toss';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -251,5 +252,31 @@ describe('createTossClient', () => {
       ok: false,
       code: 'malformed_response',
     });
+  });
+
+  it.each([500, 503, 409, 429])(
+    'classifies HTTP %i as unavailable (outcome unknown), not a refusal',
+    async (status) => {
+      const client = createTossClient({
+        secretKey,
+        fetchImpl: jest.fn().mockResolvedValue(jsonResponse({ code: 'X' }, status)) as never,
+      });
+      await expect(
+        client.chargeBillingKey({
+          billingKey: 'bk',
+          customerKey: 'c',
+          orderId: 'o',
+          orderName: 'n',
+          amount: 1,
+        }),
+      ).resolves.toEqual({ ok: false, code: 'unavailable', status });
+    },
+  );
+
+  it('treats only network, unavailable and malformed answers as uncertain', () => {
+    const uncertain: TossFailureCode[] = ['network', 'unavailable', 'malformed_response'];
+    const definite: TossFailureCode[] = ['rejected', 'not_found', 'unauthorized'];
+    expect(uncertain.every(isUncertainFailure)).toBe(true);
+    expect(definite.some(isUncertainFailure)).toBe(false);
   });
 });
