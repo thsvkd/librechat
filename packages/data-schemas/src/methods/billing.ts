@@ -50,12 +50,15 @@ function toSubscriptionRecord(
     ...(doc.billingKey != null ? { billingKey: doc.billingKey } : {}),
     periodStart: doc.periodStart ?? null,
     periodEnd: doc.periodEnd as Date,
-    nextChargeAt: doc.nextChargeAt as Date,
+    nextChargeAt: doc.nextChargeAt ?? null,
     failCount: doc.failCount ?? 0,
     graceUntil: doc.graceUntil ?? null,
-    ...(doc.authKeyHash != null ? { authKeyHash: doc.authKeyHash } : {}),
+    ...(doc.authKeyHashes != null ? { authKeyHashes: doc.authKeyHashes } : {}),
   };
 }
+
+/** Consumed authKey fingerprints kept per account; the cap keeps the row bounded. */
+const AUTH_KEY_HISTORY = 10;
 
 const leaseFree = (now: Date) => ({ $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }] });
 
@@ -120,7 +123,8 @@ export interface BillingMethods {
   /**
    * (Re)starts the user's subscription with a freshly issued billing key, due now and leased to
    * the caller for the first charge. Resolves null when the user already has an `active`
-   * subscription or a runner holds its lease, so two subscribe requests cannot both charge.
+   * subscription, a runner holds its lease, or `authKeyHash` was already consumed, so two
+   * subscribe requests (or a replayed success URL) cannot both charge.
    */
   startBillingSubscription: (data: {
     userId: string;
@@ -150,7 +154,8 @@ export interface BillingMethods {
   ) => Promise<boolean>;
   /**
    * Cancels a live subscription and drops its billing key. Null when there is nothing this call
-   * may cancel: no live row, or a runner holds its lease (a charge is in flight).
+   * may cancel: no live row, a runner holds its lease (a charge is in flight), or the first
+   * charge is still unsettled (Toss may have captured it; the key must stay to settle it).
    */
   cancelBillingSubscription: (
     userId: string,
@@ -392,7 +397,14 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
     await ensureIndexes('BillingSubscription');
     try {
       const doc = await mongoose.models.BillingSubscription.findOneAndUpdate(
-        { userId: data.userId, status: { $ne: 'active' }, ...leaseFree(data.now) },
+        /* `authKeyHashes: $ne` makes a replayed authKey a non-match, so it lands on the same
+           duplicate-key refusal, atomically with the write. */
+        {
+          userId: data.userId,
+          status: { $ne: 'active' },
+          authKeyHashes: { $ne: data.authKeyHash },
+          ...leaseFree(data.now),
+        },
         {
           $set: {
             customerKey: data.customerKey,
@@ -405,8 +417,8 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
             failCount: 0,
             graceUntil: null,
             leaseUntil: data.leaseUntil,
-            authKeyHash: data.authKeyHash,
           },
+          $push: { authKeyHashes: { $each: [data.authKeyHash], $slice: -AUTH_KEY_HISTORY } },
         },
         { upsert: true, new: true },
       )
@@ -468,7 +480,7 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
     /* A leased row is mid-charge; canceling under it would let the charge land on a canceled
        subscription and let a re-subscribe run beside it, so the caller is told to retry. */
     const doc = await mongoose.models.BillingSubscription.findOneAndUpdate(
-      { userId, status: { $ne: 'canceled' }, ...leaseFree(now) },
+      { userId, status: { $ne: 'canceled' }, periodStart: { $ne: null }, ...leaseFree(now) },
       { $set: { status: 'canceled' }, $unset: { billingKey: 1 } },
       { new: true },
     ).lean<IBillingSubscription>();
