@@ -53,6 +53,7 @@ function toSubscriptionRecord(
     nextChargeAt: doc.nextChargeAt as Date,
     failCount: doc.failCount ?? 0,
     graceUntil: doc.graceUntil ?? null,
+    ...(doc.authKeyHash != null ? { authKeyHash: doc.authKeyHash } : {}),
   };
 }
 
@@ -126,6 +127,7 @@ export interface BillingMethods {
     customerKey: string;
     planId: string;
     billingKey: string;
+    authKeyHash: string;
     now: Date;
     leaseUntil: Date;
   }) => Promise<BillingSubscriptionRecord | null>;
@@ -146,8 +148,24 @@ export interface BillingMethods {
     fence: BillingSubscriptionFence,
     patch: BillingSubscriptionPatch,
   ) => Promise<boolean>;
-  /** Cancels a live subscription and drops its billing key; null when there is none to cancel. */
-  cancelBillingSubscription: (userId: string) => Promise<BillingSubscriptionRecord | null>;
+  /**
+   * Cancels a live subscription and drops its billing key. Null when there is nothing this call
+   * may cancel: no live row, or a runner holds its lease (a charge is in flight).
+   */
+  cancelBillingSubscription: (
+    userId: string,
+    now: Date,
+  ) => Promise<BillingSubscriptionRecord | null>;
+  /**
+   * Writes the subscription charge's ledger row under a fixed id, so a replayed grant writes it
+   * at most once. Resolves false when the row already exists. `rawAmount` is the credit delta.
+   */
+  recordSubscriptionLedger: (entry: {
+    transactionId: string;
+    user: string;
+    rawAmount: number;
+    orderId: string;
+  }) => Promise<boolean>;
 }
 
 export function createBillingMethods(mongoose: typeof import('mongoose')): BillingMethods {
@@ -365,6 +383,7 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
     customerKey: string;
     planId: string;
     billingKey: string;
+    authKeyHash: string;
     now: Date;
     leaseUntil: Date;
   }): Promise<BillingSubscriptionRecord | null> {
@@ -386,6 +405,7 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
             failCount: 0,
             graceUntil: null,
             leaseUntil: data.leaseUntil,
+            authKeyHash: data.authKeyHash,
           },
         },
         { upsert: true, new: true },
@@ -443,16 +463,48 @@ export function createBillingMethods(mongoose: typeof import('mongoose')): Billi
 
   async function cancelBillingSubscription(
     userId: string,
+    now: Date,
   ): Promise<BillingSubscriptionRecord | null> {
+    /* A leased row is mid-charge; canceling under it would let the charge land on a canceled
+       subscription and let a re-subscribe run beside it, so the caller is told to retry. */
     const doc = await mongoose.models.BillingSubscription.findOneAndUpdate(
-      { userId, status: { $ne: 'canceled' } },
-      { $set: { status: 'canceled', leaseUntil: null }, $unset: { billingKey: 1 } },
+      { userId, status: { $ne: 'canceled' }, ...leaseFree(now) },
+      { $set: { status: 'canceled' }, $unset: { billingKey: 1 } },
       { new: true },
     ).lean<IBillingSubscription>();
     return toSubscriptionRecord(doc ?? null);
   }
 
+  async function recordSubscriptionLedger(entry: {
+    transactionId: string;
+    user: string;
+    rawAmount: number;
+    orderId: string;
+  }): Promise<boolean> {
+    /* A credits row is a plain credit delta: rate 1, tokenValue = rawAmount (as settleAutoRefill
+       records it). The fixed _id is the replay guard. */
+    try {
+      await mongoose.models.Transaction.create({
+        _id: entry.transactionId,
+        user: entry.user,
+        tokenType: 'credits',
+        context: 'subscriptionCharge',
+        rawAmount: entry.rawAmount,
+        rate: 1,
+        tokenValue: entry.rawAmount,
+        messageId: entry.orderId,
+      });
+      return true;
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        return false;
+      }
+      throw error;
+    }
+  }
+
   return {
+    recordSubscriptionLedger,
     findBillingSubscriptionByUser,
     startBillingSubscription,
     claimDueBillingSubscription,

@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createBillingSubscriptionModel } from '~/models/billing';
+import { createTransactionModel } from '~/models/transaction';
 import { createBillingMethods } from './billing';
 
 let mongoServer: MongoMemoryServer;
@@ -9,10 +10,12 @@ let methods: ReturnType<typeof createBillingMethods>;
 const userId = new mongoose.Types.ObjectId().toString();
 const now = new Date('2026-11-08T00:00:00Z');
 const lease = new Date(now.getTime() + 60_000);
+const afterLease = new Date(lease.getTime() + 1);
 
 beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
   createBillingSubscriptionModel(mongoose);
+  createTransactionModel(mongoose);
   methods = createBillingMethods(mongoose);
   await mongoose.connect(mongoServer.getUri());
 });
@@ -32,6 +35,7 @@ function start(overrides: Partial<Parameters<typeof methods.startBillingSubscrip
     customerKey: `lc-user=${userId}`,
     planId: 'premium',
     billingKey: 'bk_opaque',
+    authKeyHash: 'hash_1',
     now,
     leaseUntil: lease,
     ...overrides,
@@ -80,11 +84,12 @@ describe('billing subscription methods', () => {
     );
   });
 
-  it('cancels once, drops the key, and blocks later settles', async () => {
+  it('cancels only once the lease is free, drops the key, and blocks later settles', async () => {
     const started = await start();
-    const canceled = await methods.cancelBillingSubscription(userId);
+    expect(await methods.cancelBillingSubscription(userId, now)).toBeNull();
+    const canceled = await methods.cancelBillingSubscription(userId, afterLease);
     expect(canceled?.status).toBe('canceled');
-    expect(await methods.cancelBillingSubscription(userId)).toBeNull();
+    expect(await methods.cancelBillingSubscription(userId, afterLease)).toBeNull();
 
     const raw = await mongoose.models.BillingSubscription.findById(started!._id)
       .select('+billingKey')
@@ -101,9 +106,26 @@ describe('billing subscription methods', () => {
 
   it('lets a canceled subscriber start again with a new key', async () => {
     await start();
-    await methods.cancelBillingSubscription(userId);
-    const restarted = await start({ billingKey: 'bk_new' });
+    await methods.cancelBillingSubscription(userId, afterLease);
+    const restarted = await start({ billingKey: 'bk_new', now: afterLease });
     expect(restarted?.status).toBe('active');
     expect(restarted?.billingKey).toBe('bk_new');
+  });
+
+  it('writes a subscription ledger row once per fixed id', async () => {
+    const entry = {
+      transactionId: new mongoose.Types.ObjectId().toString(),
+      user: userId,
+      rawAmount: 1_980_000,
+      orderId: 'lc_s0_x',
+    };
+    expect(await methods.recordSubscriptionLedger(entry)).toBe(true);
+    expect(await methods.recordSubscriptionLedger(entry)).toBe(false);
+    const rows = await mongoose.models.Transaction.find({ messageId: 'lc_s0_x' }).lean<
+      Array<{ tokenValue: number; context: string }>
+    >();
+    expect(rows).toEqual([
+      expect.objectContaining({ tokenValue: 1_980_000, context: 'subscriptionCharge' }),
+    ]);
   });
 });
