@@ -4,11 +4,12 @@ const {
   resolveOrderPlan,
   createCustomerKey,
   toSubscriptionView,
+  getReconcileWindowMs,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const db = require('~/models');
 const { requireJwtAuth } = require('../middleware/');
-const { confirmPayment } = require('../services/billingConfirmService');
+const { confirmPayment, reconcilePendingOrders } = require('../services/billingConfirmService');
 const { getSubscriptionService } = require('../services/billingSubscriptionService');
 const { getAppConfig } = require('~/server/services/Config');
 
@@ -106,6 +107,30 @@ router.post('/confirm', requireJwtAuth, async (req, res) => {
     }
     logger.error('[billing/confirm] Failed to confirm payment', error);
     return res.status(500).json({ ok: false, code: 'confirm_failed' });
+  }
+});
+
+/** POST /api/billing/reconcile — settles the caller's own recent top-ups whose browser never
+ *  returned to confirm them. Answers counts only. */
+router.post('/reconcile', requireJwtAuth, async (req, res) => {
+  if (!billingEnabled()) {
+    return disabled(req, res);
+  }
+  const userId = req.user?.id ?? req.user?._id?.toString();
+  if (!userId) {
+    return res.status(401).json({ code: 'unauthenticated' });
+  }
+  try {
+    const appConfig =
+      req.config ?? (await getAppConfig({ role: req.user?.role, userId: req.user?.id }));
+    const { checked, credited } = await reconcilePendingOrders({
+      userId,
+      windowMs: getReconcileWindowMs(appConfig),
+    });
+    return res.status(200).json({ checked, credited });
+  } catch (error) {
+    logger.error('[billing/reconcile] Failed to reconcile orders', error);
+    return res.status(500).json({ code: 'reconcile_failed' });
   }
 });
 
