@@ -71,6 +71,8 @@ export interface AppConfig {
   githubCompare?: TCustomConfig['githubCompare'];
   /** H2O decision service behind the System 1 page */
   systemOne?: TCustomConfig['systemOne'];
+  /** Gateway settings for the standalone voice workspace; YAML only. */
+  voice?: TCustomConfig['voice'];
   /** Sign-in from the Cloudflare Access assertion; only librechat.yaml sets it */
   accessLogin?: TCustomConfig['accessLogin'];
   /** Outbound call budgets; unset keys fall back to the server defaults */

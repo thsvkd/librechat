@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, MessagesSquare, Zap } from 'lucide-react';
 import { useUserKeyQuery } from 'librechat-data-provider/react-query';
+import { BarChart3, MessagesSquare, Zap, AudioLines } from 'lucide-react';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
 import type { TEndpointsConfig } from 'librechat-data-provider';
 import type { NavLink } from '~/common';
@@ -29,6 +29,7 @@ export default function useUnifiedSidebarLinks() {
     [startupConfig],
   );
   const insightsFeatureEnabled = startupConfig?.insightsEnabled === true;
+  const voiceEnabled = startupConfig?.voice?.enabled === true;
   const systemOneEnabled = startupConfig?.systemOneEnabled === true;
   const isInsightsRoute = location.pathname.startsWith('/insights');
   const { data: insightsAccess, isLoading: isInsightsAccessLoading } = useInsightsAccessQuery(
@@ -73,6 +74,21 @@ export default function useUnifiedSidebarLinks() {
       Component: ConversationsSection,
     };
 
+    const voiceLinks: NavLink[] = voiceEnabled
+      ? [
+          {
+            title: 'com_voice_navigation',
+            label: '',
+            icon: AudioLines,
+            id: 'voice',
+            onClick: () => {
+              if (!location.pathname.startsWith('/voice')) {
+                navigate('/voice');
+              }
+            },
+          },
+        ]
+      : [];
     const systemOneLinks: NavLink[] = systemOneEnabled
       ? [
           {
@@ -93,7 +109,7 @@ export default function useUnifiedSidebarLinks() {
       !insightsFeatureEnabled ||
       (!isInsightsRoute && !isInsightsAccessLoading && insightsAccess?.access !== true)
     ) {
-      return [conversationLink, ...sideNavLinks, ...systemOneLinks];
+      return [conversationLink, ...sideNavLinks, ...systemOneLinks, ...voiceLinks];
     }
 
     const insightsLink: NavLink = {
@@ -112,9 +128,10 @@ export default function useUnifiedSidebarLinks() {
     const nextLinks = [...sideNavLinks];
     nextLinks.splice(mcpIndex >= 0 ? mcpIndex + 1 : nextLinks.length, 0, insightsLink);
 
-    return [conversationLink, ...nextLinks, ...systemOneLinks];
+    return [conversationLink, ...nextLinks, ...systemOneLinks, ...voiceLinks];
   }, [
     systemOneEnabled,
+    voiceEnabled,
     insightsAccess?.access,
     insightsFeatureEnabled,
     isInsightsAccessLoading,

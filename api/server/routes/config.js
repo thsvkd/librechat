@@ -29,7 +29,8 @@ const {
   withSafePolicyLinks,
   isRegistrationOpen,
   getBillingStartupConfig,
-  resolveSystemOne,
+  getSystemOneCapability,
+  getVoiceCapability,
   resolveAccessLogin,
 } = require('@librechat/api');
 const {
@@ -357,7 +358,8 @@ router.get('/', async function (req, res) {
       ...getLangfuseSettingsAccess(canManageLangfuse),
       langfusePromptManageAccess,
       insightsEnabled: isEnabled(process.env.ENABLE_INSIGHTS),
-      systemOneEnabled: resolveSystemOne(appConfig?.systemOne).ok,
+      ...getSystemOneCapability(appConfig?.systemOne),
+      voice: getVoiceCapability(appConfig?.voice),
       /** Lets the client skip the pull request lookup entirely when the feature is off. */
       ...resolvePullRequestCapabilities(appConfig, process.env),
       compactionEnabled: appConfig?.summarization?.enabled !== false,

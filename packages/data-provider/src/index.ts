@@ -113,3 +113,6 @@ export * from './types/scheduleConsent';
 export * from './approval';
 
 export * from './codeSetup';
+
+export * from './types/voice';
+export * from './voice';

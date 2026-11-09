@@ -514,3 +514,12 @@ describe('AppService accessLogin', () => {
     expect(appConfig.accessLogin).toBeUndefined();
   });
 });
+
+describe('AppService voice workspace', () => {
+  it('passes the YAML-only voice settings through to request configuration', async () => {
+    const voice = { enabled: true, baseURL: 'https://audio.example.com', apiKey: '${AUDIO_KEY}' };
+    const appConfig = await AppService({ config: { voice } });
+    expect(appConfig.voice).toEqual(voice);
+    expect((await AppService({ config: {} })).voice).toBeUndefined();
+  });
+});

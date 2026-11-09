@@ -222,6 +222,7 @@ export const AppService = async (params?: {
     webSearch,
     githubCompare: config.githubCompare,
     systemOne: config.systemOne,
+    voice: config.voice,
     accessLogin: config.accessLogin,
     billing: config.billing,
     timeouts: config.timeouts,

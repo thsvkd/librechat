@@ -123,6 +123,7 @@ export const BASE_ONLY_CONFIG_SECTIONS = [
   'turnstile',
   /** Its URL and key decide where the server sends a request and which secret goes along. */
   'systemOne',
+  'voice',
   /** Plan prices and credits decide what a card is charged; no stored override may change them. */
   'billing',
   /** Its team domain and audience decide whose signed assertion signs a user in. */
@@ -3656,6 +3657,9 @@ export type TStartupConfig = {
   insightsEnabled?: boolean;
   /** Whether the System 1 decision page is configured and on. */
   systemOneEnabled?: boolean;
+  systemOneDevices?: Array<'cpu' | 'gpu'>;
+  systemOneImageLimits?: { maxImages: number; maxImageBytes: number };
+  voice?: { enabled: boolean; maxUploadBytes?: number; maxInputChars?: number; timeoutMs?: number };
   /** Whether sign-in from the Cloudflare Access assertion is configured; pre-login only. */
   accessLoginEnabled?: boolean;
   /** Whether pull requests are active (on unless turned off, with a token and a repository scope);
@@ -4500,6 +4504,54 @@ export const toolCallPreviewsConfigSchema = z.object({
 
 export type TToolCallPreviewsConfig = z.infer<typeof toolCallPreviewsConfigSchema>;
 
+/** Server-owned gateway settings for the standalone STT/TTS workspace. */
+export const voiceConfigSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    baseURL: z.string().trim().min(1).optional(),
+    apiKey: z.string().trim().min(1).optional(),
+    allowedAddresses: allowedAddressesSchema,
+    timeoutMs: z.number().int().min(1000).max(120_000).default(90_000),
+    maxUploadBytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(95 * 1024 * 1024)
+      .default(95 * 1024 * 1024),
+    maxInputChars: z.number().int().min(1).max(4000).default(4000),
+    maxResponseBytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(64 * 1024 * 1024)
+      .default(64 * 1024 * 1024),
+    models: z
+      .object({
+        transcription: z
+          .object({
+            cpu: z.string().min(1).default('asr'),
+            gpu: z.string().min(1).default('asr-hq'),
+          })
+          .strict()
+          .default({ cpu: 'asr', gpu: 'asr-hq' }),
+        speech: z
+          .object({
+            cpu: z.string().min(1).default('tts'),
+            gpu: z.string().min(1).default('tts-hq'),
+          })
+          .strict()
+          .default({ cpu: 'tts', gpu: 'tts-hq' }),
+      })
+      .strict()
+      .default({
+        transcription: { cpu: 'asr', gpu: 'asr-hq' },
+        speech: { cpu: 'tts', gpu: 'tts-hq' },
+      }),
+    voice: z.string().min(1).default('alloy'),
+  })
+  .strict();
+export type TVoiceConfig = z.infer<typeof voiceConfigSchema>;
+
 /** The H2O decision service behind the System 1 page; only librechat.yaml sets it. */
 export const systemOneConfigSchema = z
   .object({
@@ -4567,6 +4619,7 @@ export const configSchema = z.object({
     .strict()
     .optional(),
   systemOne: systemOneConfigSchema.optional(),
+  voice: voiceConfigSchema.optional(),
   accessLogin: accessLoginConfigSchema.optional(),
   langfuse: langfuseConfigSchema.optional(),
   credentials: credentialsConfigSchema.optional(),

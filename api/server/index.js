@@ -445,6 +445,7 @@ const startServer = async () => {
   app.use('/api/billing', routes.billingWebhook);
   app.use('/api/billing', routes.billing);
   app.use('/api/systemone', routes.systemOne);
+  app.use('/api/voice', routes.voice);
   app.use('/api/admin', routes.adminAuth);
   app.use('/api/admin/config', routes.adminConfig);
   app.use('/api/admin/code-environments', routes.adminCodeEnvironments);

@@ -150,6 +150,8 @@ export enum MutationKeys {
   billingStartSubscription = 'billingStartSubscription',
   billingCancelSubscription = 'billingCancelSubscription',
   systemOneDecision = 'systemOneDecision',
+  voiceTranscription = 'voiceTranscription',
+  voiceSpeech = 'voiceSpeech',
   approveCodeSetup = 'approveCodeSetup',
   denyCodeSetup = 'denyCodeSetup',
   resetToolApprovalGrants = 'resetToolApprovalGrants',

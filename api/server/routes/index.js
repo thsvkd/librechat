@@ -47,11 +47,13 @@ const insights = require('./insights');
 const billing = require('./billing');
 const billingWebhook = require('./billingWebhook');
 const systemOne = require('./systemone');
+const voice = require('./voice');
 
 module.exports = {
   pullRequests,
   insights,
   systemOne,
+  voice,
   rum,
   mcp,
   auth,

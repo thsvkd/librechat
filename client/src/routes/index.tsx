@@ -51,6 +51,9 @@ const loadInsightsView = () =>
     Component: m.default,
   }));
 
+const loadVoiceView = () =>
+  importWithRecovery(() => import('~/components/Voice')).then((m) => ({ Component: m.default }));
+
 const loadSystemOneView = () =>
   importWithRecovery(() => import('~/components/SystemOne')).then((m) => ({
     Component: m.default,
@@ -195,6 +198,10 @@ export const router = createBrowserRouter(
                 {
                   path: 'system1',
                   lazy: loadSystemOneView,
+                },
+                {
+                  path: 'voice',
+                  lazy: loadVoiceView,
                 },
                 {
                   path: 'skills/new',
