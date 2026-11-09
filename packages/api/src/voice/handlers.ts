@@ -174,7 +174,9 @@ export function createVoiceRouter({ fetch }: { fetch: VoiceFetch }): Router {
             `audio${/\.(wav|mp3|m4a|ogg|flac|webm|mp4|aac)$/i.exec(req.file.originalname)?.[0]?.toLowerCase() ?? '.bin'}`,
           );
           form.set('model', config.models.transcription[parsed.data.device]);
-          form.set('language', parsed.data.language);
+          if (parsed.data.language !== 'auto') {
+            form.set('language', parsed.data.language);
+          }
           form.set('response_format', 'json');
           body = form;
         } else {

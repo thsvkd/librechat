@@ -16,6 +16,7 @@ jest.mock('@librechat/data-schemas', () => ({ logger: { warn: jest.fn() } }));
 let server: http.Server;
 let baseURL: string;
 let seen: { path?: string; body?: string; auth?: string };
+let requireISOLanguage = false;
 let upstreamClosed: (() => void) | undefined;
 let reply: { status: number; body: string | Buffer; contentType: string; delay?: number };
 const wave = Buffer.from('RIFF0000WAVEfmt ');
@@ -29,6 +30,12 @@ beforeAll(async () => {
         body: Buffer.concat(chunks).toString(),
         auth: req.headers.authorization,
       };
+      const language = /name="language"\r\n\r\n([^\r]*)/.exec(seen.body ?? '')?.[1];
+      if (requireISOLanguage && language != null && !/^[a-z]{2}$/.test(language)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'language must be ISO-639-1' }));
+        return;
+      }
       const timer = setTimeout(() => {
         res.writeHead(reply.status, { 'Content-Type': reply.contentType });
         res.end(reply.body);
@@ -50,6 +57,7 @@ afterAll(
     }),
 );
 beforeEach(() => {
+  requireISOLanguage = false;
   upstreamClosed = undefined;
   seen = {};
   reply = { status: 200, body: wave, contentType: 'audio/wav' };
@@ -108,6 +116,57 @@ describe('voice proxy', () => {
     expect(seen.body).toContain('name="file"');
     expect(seen.body).toContain('filename="audio.wav"');
   });
+  it.each([
+    { device: undefined, language: undefined, model: 'asr' },
+    { device: 'cpu', language: 'auto', model: 'asr' },
+    { device: 'gpu', language: 'auto', model: 'asr-hq' },
+  ])(
+    'omits upstream auto-detection language for device=$device language=$language',
+    async ({ device, language, model }) => {
+      requireISOLanguage = true;
+      reply = {
+        status: 200,
+        body: JSON.stringify({ text: 'automatically detected transcript' }),
+        contentType: 'application/json',
+      };
+      const operation = request(app()).post('/transcriptions');
+      if (device != null) {
+        operation.field('device', device);
+      }
+      if (language != null) {
+        operation.field('language', language);
+      }
+      const response = await operation.attach('file', wave, 'clip.wav');
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ text: 'automatically detected transcript' });
+      expect(seen.body).not.toContain('name="language"');
+      expect(seen.body).toContain(`name="model"\r\n\r\n${model}\r\n`);
+    },
+  );
+  it.each([
+    { device: 'cpu', language: 'ko' },
+    { device: 'cpu', language: 'en' },
+    { device: 'gpu', language: 'ko' },
+    { device: 'gpu', language: 'en' },
+  ])(
+    'forwards explicit ISO language=$language for device=$device',
+    async ({ device, language }) => {
+      requireISOLanguage = true;
+      reply = {
+        status: 200,
+        body: JSON.stringify({ text: 'explicit language transcript' }),
+        contentType: 'application/json',
+      };
+      const response = await request(app())
+        .post('/transcriptions')
+        .field('device', device)
+        .field('language', language)
+        .attach('file', wave, 'clip.wav');
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ text: 'explicit language transcript' });
+      expect(seen.body).toContain(`name="language"\r\n\r\n${language}\r\n`);
+    },
+  );
   it('requires authentication and disabled-by-default configuration', async () => {
     expect((await request(app({}, false)).post('/speech').send(speech)).status).toBe(401);
     expect((await request(app({})).post('/speech').send(speech)).body).toEqual({
