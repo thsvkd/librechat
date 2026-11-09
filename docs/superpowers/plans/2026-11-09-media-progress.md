@@ -30,3 +30,28 @@ The coordinator was notified that the rebuilt API artifacts are available for Li
 
 Task 2: minor (deferred): WAV validation currently checks the RIFF/WAVE signature and minimum header length, rather than validating complete WAV chunk structure. Reserved for final whole-branch review triage; excluded from this Important fix round.
 Task 2: fix round 1/5 (2 implementation findings addressed, 0 implementation findings open; scoped re-review pending — connection-time SSRF protection and full voice ingestion/connection deadline; commits `9bdc0a7`..`2971a02`).
+
+
+## Task 2: voice integration fix round 2/5
+
+Fix base: `9f1f567`.
+Implementation commit: `f4b616e9ef28ee1fff9166b0361076d8c0c0f345`.
+
+The coordinator's real browser → Express → gateway → CPU-ASR run returned HTTP 400 for the default STT request (`/tmp/librechat-media-browser2.log`). A direct gateway check with the same generated WAV confirmed that `language=auto` fails ISO-639-1 validation, while `language=ko` and an omitted language succeed. The proxy had forwarded the UI sentinel `auto` as an upstream language.
+
+The handler now omits the upstream multipart language field for auto detection, including schema defaults. Explicit `ko` and `en` continue to be forwarded unchanged for CPU and GPU. UI and shared request schemas remain unchanged. No limits or timeout budgets changed.
+
+Covering test file: `packages/api/src/voice/handlers.spec.ts`. Its real HTTP upstream fixture rejects non-ISO language values. Seven new regression cases exercise omitted client language/default CPU, explicit CPU-auto and GPU-auto, and explicit Korean/English on both devices. They assert accepted transcript output, omission or forwarding of the actual multipart field, and the expected automatic request's model mapping.
+
+Red evidence: `npx jest --runInBand --coverage=false src/voice/handlers.spec.ts` returned 3 failed / 21 passed. All three auto/default cases received HTTP 400 instead of 200, while explicit ISO-language cases passed.
+
+Verification commands and outputs:
+- From `packages/api`: `npx jest --runInBand --coverage=false src/voice/handlers.spec.ts src/auth/agent.spec.ts` — PASS, 2 suites / 60 tests (24 voice, 36 existing connection-guard tests), 5.216 s.
+- From `packages/api`: `NODE_OPTIONS=--max-old-space-size=12288 npx tsc --noEmit` — PASS, exit 0, no diagnostics.
+- From the root: `npm run build:api` — PASS, exit 0, including declaration emission and OpenAPI copy; rebuilt artifacts were immediately handed back to the coordinator for the real browser rerun.
+- From the root: `npx eslint packages/api/src/voice/handlers.ts packages/api/src/voice/handlers.spec.ts` — PASS, exit 0, no diagnostics.
+- From the root: `npm run sort-imports:check -- packages/api/src/voice/handlers.ts packages/api/src/voice/handlers.spec.ts` — PASS, both files already sorted.
+- From the root: `npx prettier --check packages/api/src/voice/handlers.ts packages/api/src/voice/handlers.spec.ts` — PASS, both files formatted.
+- From the root: `git diff --check` — PASS, no diagnostics.
+
+Task 2: fix round 2/5 (1 implementation finding addressed, 0 implementation findings open; real browser rerun and scoped re-review pending — STT auto detection must omit the upstream language field; commits `9f1f567`..`f4b616e`). The deferred WAV structural-validation Minor remains outside this integration fix.
