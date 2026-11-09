@@ -27,6 +27,7 @@ const {
   createSecurityHeaders,
   performStartupChecks,
   handleJsonParseError,
+  excludeVoiceBodyParser,
   excludeRumBodyParser,
   excludeBillingWebhookBodyParser,
   GenerationJobManager,
@@ -376,7 +377,8 @@ const startServer = async () => {
   app.use(noIndex);
   /* The Toss webhook needs the exact signed bytes, so both global parsers skip its path and the
      webhook route applies its own express.raw after verifying the HMAC signature. */
-  const skipWebhook = (parser) => excludeRumBodyParser(excludeBillingWebhookBodyParser(parser));
+  const skipWebhook = (parser) =>
+    excludeRumBodyParser(excludeBillingWebhookBodyParser(excludeVoiceBodyParser(parser)));
   app.use(skipWebhook(express.json({ limit: '3mb' })));
   app.use(skipWebhook(express.urlencoded({ extended: true, limit: '3mb' })));
   app.use(handleJsonParseError);

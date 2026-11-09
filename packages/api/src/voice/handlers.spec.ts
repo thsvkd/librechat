@@ -1,9 +1,14 @@
 import http from 'http';
+import dns from 'node:dns';
 import express from 'express';
+import { Agent } from 'undici';
 import request from 'supertest';
+import dnsPromises from 'node:dns/promises';
 import type { AddressInfo } from 'net';
 import type { Server } from 'http';
+import type { VoiceFetch } from './handlers';
 import { getVoiceCapability, resolveVoice } from './config';
+import { excludeVoiceBodyParser } from './body';
 import { createVoiceRouter } from './handlers';
 
 jest.mock('@librechat/data-schemas', () => ({ logger: { warn: jest.fn() } }));
@@ -55,14 +60,16 @@ const config = () => ({
   apiKey: 'secret-key',
   allowedAddresses: [new URL(baseURL).host],
 });
-function app(voice: object = config(), authenticated = true) {
+function app(voice: object = config(), authenticated = true, transport: VoiceFetch = fetch) {
   const app = express();
-  app.use(express.json());
+  app.use(excludeVoiceBodyParser(express.json({ limit: '3mb' })));
+  app.use(excludeVoiceBodyParser(express.urlencoded({ extended: true, limit: '3mb' })));
   app.use((req, _res, next) => {
     Object.assign(req, { user: authenticated ? { id: 'user' } : undefined, config: { voice } });
     next();
   });
-  app.use(createVoiceRouter({ fetch }));
+  app.use('/api/voice', createVoiceRouter({ fetch: transport }));
+  app.use(createVoiceRouter({ fetch: transport }));
   return app;
 }
 const speech = { input: '안녕하세요', language: 'ko' };
@@ -172,8 +179,15 @@ describe('voice proxy', () => {
   });
   it('aborts upstream processing when the browser disconnects', async () => {
     reply.delay = 10000;
+    let dispatcher: Agent | undefined;
+    const transport: VoiceFetch = (input, init) => {
+      dispatcher = init.dispatcher;
+      return fetch(input, init);
+    };
     const proxy: Server = await new Promise((resolve) => {
-      const instance = app().listen(0, '127.0.0.1', () => resolve(instance));
+      const instance = app(config(), true, transport).listen(0, '127.0.0.1', () =>
+        resolve(instance),
+      );
     });
     const controller = new AbortController();
     let closed = false;
@@ -197,6 +211,7 @@ describe('voice proxy', () => {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
       expect(closed).toBe(true);
+      expect(dispatcher?.destroyed).toBe(true);
     } finally {
       controller.abort();
       proxy.closeAllConnections();
@@ -243,6 +258,205 @@ describe('voice proxy', () => {
       client?.destroy();
       proxy.closeAllConnections();
       await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+  });
+  it('bounds incomplete JSON ingestion from the mounted route, preserving other JSON routes', async () => {
+    const fixture = app({ ...config(), timeoutMs: 1000 });
+    fixture.post('/ordinary', (req, res) => {
+      res.json(req.body);
+    });
+    expect((await request(fixture).post('/ordinary').send({ ordinary: true })).body).toEqual({
+      ordinary: true,
+    });
+    const proxy: Server = await new Promise((resolve) => {
+      const instance = fixture.listen(0, '127.0.0.1', () => resolve(instance));
+    });
+    let client: http.ClientRequest | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const started = Date.now();
+    try {
+      const response = await new Promise<{ status?: number; body: string }>((resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('JSON ingestion exceeded the voice deadline')),
+          2000,
+        );
+        client = http.request(
+          {
+            host: '127.0.0.1',
+            port: (proxy.address() as AddressInfo).port,
+            path: '/api/voice/speech',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+          },
+          (res) => {
+            let body = '';
+            res.on('data', (chunk) => {
+              body += chunk.toString();
+            });
+            res.on('end', () => resolve({ status: res.statusCode, body }));
+          },
+        );
+        client.on('error', reject);
+        client.write('{"input":"unfinished');
+      });
+      expect(response.status).toBe(504);
+      expect(JSON.parse(response.body)).toEqual({ code: 'timeout' });
+      expect(Date.now() - started).toBeLessThan(1800);
+      expect(seen).toEqual({});
+    } finally {
+      clearTimeout(timer);
+      client?.destroy();
+      proxy.closeAllConnections();
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    }
+  });
+  it('rejects rebound private connection addresses before transmitting the key or content', async () => {
+    jest
+      .spyOn(dnsPromises, 'lookup')
+      .mockResolvedValue([{ address: '8.8.8.8', family: 4 }] as never);
+    jest.spyOn(dns, 'lookup').mockImplementation(((
+      _hostname: string,
+      options: { all?: boolean },
+      callback: (
+        error: NodeJS.ErrnoException | null,
+        address: string | dns.LookupAddress[],
+        family?: number,
+      ) => void,
+    ) => {
+      callback(null, options.all ? [{ address: '127.0.0.1', family: 4 }] : '127.0.0.1', 4);
+    }) as never);
+    try {
+      const response = await request(
+        app({
+          ...config(),
+          baseURL: baseURL.replace('127.0.0.1', 'rebound.example.com'),
+          allowedAddresses: [],
+        }),
+      )
+        .post('/api/voice/speech')
+        .send(speech);
+      expect(response.status).toBe(502);
+      expect(response.body).toEqual({ code: 'unavailable' });
+      expect(seen).toEqual({});
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+  it('applies hostname exemptions only on their configured connection port', async () => {
+    jest.spyOn(dns, 'lookup').mockImplementation(((
+      _hostname: string,
+      options: { all?: boolean },
+      callback: (
+        error: NodeJS.ErrnoException | null,
+        address: string | dns.LookupAddress[],
+        family?: number,
+      ) => void,
+    ) => {
+      callback(null, options.all ? [{ address: '127.0.0.1', family: 4 }] : '127.0.0.1', 4);
+    }) as never);
+    const privateURL = baseURL.replace('127.0.0.1', 'audio.example.com');
+    try {
+      expect(
+        (
+          await request(
+            app({ ...config(), baseURL: privateURL, allowedAddresses: [new URL(privateURL).host] }),
+          )
+            .post('/api/voice/speech')
+            .send(speech)
+        ).status,
+      ).toBe(200);
+      seen = {};
+      expect(
+        (
+          await request(
+            app({ ...config(), baseURL: privateURL, allowedAddresses: ['audio.example.com:1'] }),
+          )
+            .post('/api/voice/speech')
+            .send(speech)
+        ).body,
+      ).toEqual({ code: 'unavailable' });
+      expect(seen).toEqual({});
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+  it('responds on deadline when DNS resolution never completes', async () => {
+    let releasePreflight: () => void = () => undefined;
+    let releaseConnection: () => void = () => undefined;
+    jest.spyOn(dnsPromises, 'lookup').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releasePreflight = () => resolve([{ address: '8.8.8.8', family: 4 }] as never);
+        }),
+    );
+    jest.spyOn(dns, 'lookup').mockImplementation(((
+      _hostname: string,
+      _options: object,
+      callback: (error: NodeJS.ErrnoException | null, address: string, family?: number) => void,
+    ) => {
+      releaseConnection = () =>
+        callback(Object.assign(new Error('lookup cancelled'), { code: 'ECANCELLED' }), '', 0);
+    }) as never);
+    let dispatcher: Agent | undefined;
+    const transport: VoiceFetch = (input, init) => {
+      dispatcher = init.dispatcher;
+      return fetch(input, init);
+    };
+    const started = Date.now();
+    try {
+      const response = await request(
+        app(
+          {
+            ...config(),
+            timeoutMs: 1000,
+            baseURL: baseURL.replace('127.0.0.1', 'stalled.example.com'),
+            allowedAddresses: [],
+          },
+          true,
+          transport,
+        ),
+      )
+        .post('/api/voice/speech')
+        .send(speech)
+        .timeout({ response: 1800, deadline: 2000 });
+      expect(response.status).toBe(504);
+      expect(response.body).toEqual({ code: 'timeout' });
+      expect(Date.now() - started).toBeLessThan(1600);
+      expect(dispatcher?.destroyed).toBe(true);
+      expect(seen).toEqual({});
+    } finally {
+      releasePreflight();
+      releaseConnection();
+      jest.restoreAllMocks();
+    }
+  });
+  it('destroys its per-request dispatcher after success and provider failure', async () => {
+    const dispatchers: Agent[] = [];
+    const fixture = express();
+    fixture.use((req, _res, next) => {
+      Object.assign(req, { user: { id: 'user' }, config: { voice: config() } });
+      next();
+    });
+    fixture.use(
+      createVoiceRouter({
+        fetch: (input, init) => {
+          const dispatcher = init.dispatcher;
+          if (dispatcher) {
+            dispatchers.push(dispatcher);
+          }
+          return fetch(input, init);
+        },
+      }),
+    );
+    await request(fixture).post('/speech').send(speech);
+    reply.status = 500;
+    await request(fixture).post('/speech').send(speech);
+    expect(dispatchers).toHaveLength(2);
+    for (const dispatcher of dispatchers) {
+      for (let attempt = 0; attempt < 100 && !dispatcher.destroyed; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      expect(dispatcher.destroyed).toBe(true);
     }
   });
   it('returns a stable timeout code', async () => {

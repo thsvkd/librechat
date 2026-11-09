@@ -1,15 +1,16 @@
 import multer from 'multer';
-import { Router } from 'express';
+import { Agent } from 'undici';
+import { json, Router } from 'express';
 import {
   voiceSpeechSchema,
   voiceTranscriptionSchema,
   voiceTranscriptSchema,
 } from 'librechat-data-provider';
+import type { Request, Response, RequestHandler } from 'express';
 import type { TVoiceErrorCode } from 'librechat-data-provider';
-import type { Request, Response } from 'express';
 import type { ResolvedVoice } from './config';
 import type { ServerRequest } from '~/types';
-import { isAddressAllowed, isSSRFTarget, resolveHostnameSSRF } from '~/auth';
+import { isSSRFTarget, createSSRFSafeUndiciConnect } from '~/auth';
 import { resolveVoice } from './config';
 
 const STATUS: Record<TVoiceErrorCode, number> = {
@@ -30,18 +31,11 @@ function fail(res: Response, code: TVoiceErrorCode): void {
     res.status(STATUS[code]).json({ code });
   }
 }
-async function allowed(config: ResolvedVoice): Promise<boolean> {
+function allowed(config: ResolvedVoice): boolean {
   const url = new URL(config.baseURL);
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
   const port = url.port || (url.protocol === 'https:' ? '443' : '80');
-  const exemptions = config.allowedAddresses ?? [];
-  return (
-    isAddressAllowed(hostname, exemptions, port) ||
-    !(
-      isSSRFTarget(hostname, exemptions, port) ||
-      (await resolveHostnameSSRF(hostname, exemptions, port))
-    )
-  );
+  return !isSSRFTarget(hostname, config.allowedAddresses, port);
 }
 async function readBounded(response: globalThis.Response, limit: number): Promise<Buffer> {
   if (Number(response.headers.get('content-length')) > limit) {
@@ -72,11 +66,11 @@ async function readBounded(response: globalThis.Response, limit: number): Promis
   }
   return Buffer.concat(chunks, bytes);
 }
-function upload(
+function ingest(
   req: Request,
   res: Response,
-  maxUploadBytes: number,
   signal: AbortSignal,
+  parser: RequestHandler,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const abort = () => {
@@ -94,15 +88,16 @@ function upload(
       return;
     }
     signal.addEventListener('abort', abort, { once: true });
-    multer({
-      storage: multer.memoryStorage(),
-      limits: { fileSize: maxUploadBytes, files: 1, fields: 2, fieldSize: 32, parts: 3 },
-    }).single('file')(req, res, (error: unknown) => {
+    parser(req, res, (error: unknown) => {
       signal.removeEventListener('abort', abort);
       if (error) {
         reject(
           new VoiceFailure(
-            error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE'
+            (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') ||
+            (typeof error === 'object' &&
+              error !== null &&
+              'status' in error &&
+              error.status === 413)
               ? 'too_large'
               : 'invalid_request',
           ),
@@ -114,7 +109,12 @@ function upload(
   });
 }
 
-export function createVoiceRouter({ fetch }: { fetch: typeof globalThis.fetch }): Router {
+export type VoiceFetch = (
+  input: string,
+  init: RequestInit & { dispatcher: Agent },
+) => Promise<globalThis.Response>;
+
+export function createVoiceRouter({ fetch }: { fetch: VoiceFetch }): Router {
   const router = Router();
   for (const mode of ['transcriptions', 'speech'] as const) {
     router.post(`/${mode}`, async (req, res) => {
@@ -144,10 +144,25 @@ export function createVoiceRouter({ fetch }: { fetch: typeof globalThis.fetch })
         controller.abort();
       }, config.timeoutMs);
       let upstream: globalThis.Response | undefined;
+      let dispatcher: Agent | undefined;
       try {
         let body: FormData | string;
         if (mode === 'transcriptions') {
-          await upload(req, res, config.maxUploadBytes, controller.signal);
+          await ingest(
+            req,
+            res,
+            controller.signal,
+            multer({
+              storage: multer.memoryStorage(),
+              limits: {
+                fileSize: config.maxUploadBytes,
+                files: 1,
+                fields: 2,
+                fieldSize: 32,
+                parts: 3,
+              },
+            }).single('file'),
+          );
           const parsed = voiceTranscriptionSchema.safeParse(req.body);
           if (!parsed.success || !req.file || req.file.size === 0) {
             throw new VoiceFailure('invalid_request');
@@ -163,6 +178,7 @@ export function createVoiceRouter({ fetch }: { fetch: typeof globalThis.fetch })
           form.set('response_format', 'json');
           body = form;
         } else {
+          await ingest(req, res, controller.signal, json({ limit: '3mb' }));
           if (typeof req.body?.input === 'string' && req.body.input.length > config.maxInputChars) {
             throw new VoiceFailure('too_large');
           }
@@ -179,10 +195,15 @@ export function createVoiceRouter({ fetch }: { fetch: typeof globalThis.fetch })
             response_format: 'wav',
           });
         }
-        if (!(await allowed(config))) {
+        if (!allowed(config)) {
           throw new VoiceFailure('unavailable');
         }
-        upstream = await fetch(`${config.baseURL}/v1/audio/${mode}`, {
+        const target = new URL(config.baseURL);
+        const port = target.port || (target.protocol === 'https:' ? '443' : '80');
+        dispatcher = new Agent({
+          connect: createSSRFSafeUndiciConnect(config.allowedAddresses, port),
+        });
+        const options: RequestInit & { dispatcher: Agent } = {
           method: 'POST',
           redirect: 'error',
           body,
@@ -191,7 +212,9 @@ export function createVoiceRouter({ fetch }: { fetch: typeof globalThis.fetch })
             ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
             ...(mode === 'speech' ? { 'Content-Type': 'application/json' } : {}),
           },
-        });
+          dispatcher,
+        };
+        upstream = await fetch(`${config.baseURL}/v1/audio/${mode}`, options);
         if (!upstream.ok) {
           let code: TVoiceErrorCode = 'unavailable';
           if (upstream.status === 429) {
@@ -242,6 +265,7 @@ export function createVoiceRouter({ fetch }: { fetch: typeof globalThis.fetch })
         res.off('close', close);
         controller.abort();
         await upstream?.body?.cancel().catch(() => undefined);
+        await dispatcher?.destroy().catch(() => undefined);
         if (req.file) {
           req.file.buffer = Buffer.alloc(0);
         }
