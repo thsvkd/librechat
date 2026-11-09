@@ -3913,5 +3913,20 @@
   "com_voice_error_disabled": "The voice service is disabled. Contact your administrator.",
   "com_voice_error_busy": "The voice service is busy. Try again shortly.",
   "com_voice_error_timeout": "The request timed out. Try a shorter clip or text, or choose GPU.",
-  "com_voice_error_unavailable": "The voice service is unavailable. Try again shortly."
+  "com_voice_error_unavailable": "The voice service is unavailable. Try again shortly.",
+  "com_system_one_images": "Images",
+  "com_system_one_images_help": "Attach up to {{count}} PNG, JPEG, WebP or GIF images. Large images are resized for upload; the record is optional when an image is attached.",
+  "com_system_one_images_error": "The image could not be attached. Use a valid PNG, JPEG, WebP or GIF under 20 MB, and no more than {{count}} images.",
+  "com_system_one_image_alt": "Image {{number}}",
+  "com_system_one_image_remove": "Remove image {{number}}",
+  "com_system_one_type_box": "Object location",
+  "com_system_one_type_box_help": "Find an object in one attached image and show its bounding box. Attach exactly one image and describe the object.",
+  "com_system_one_example_box_record": "An image of a receipt.",
+  "com_system_one_example_box_question": "the entire receipt",
+  "com_system_one_box_found": "Object found",
+  "com_system_one_box_missing": "Object not found with enough confidence",
+  "com_system_one_box_image": "Image with the detected object location",
+  "com_system_one_box_coordinates": "Box (%): left {{left}}, top {{top}}, right {{right}}, bottom {{bottom}}",
+  "com_system_one_device_help": "CPU keeps the GPU available for chat. GPU is faster for long records and images.",
+  "com_system_one_record_context_hint": "Include any text needed to judge the record or attached images. This field can be empty when an image is attached."
 }

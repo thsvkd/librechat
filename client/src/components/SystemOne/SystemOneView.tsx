@@ -9,10 +9,12 @@ import type { Form, Row } from './build';
 import { useGetStartupConfig, useSystemOneDecision } from '~/data-provider';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
+import DeviceSelect from '~/components/Media/DeviceSelect';
 import { useDocumentTitle, useLocalize } from '~/hooks';
 import { buildRequest } from './build';
 import { EXAMPLES } from './examples';
 import Answer from './Answer';
+import Images from './Images';
 
 const QUESTION_TYPES: Array<{
   value: TSystemOneQuestion['type'];
@@ -30,6 +32,7 @@ const QUESTION_TYPES: Array<{
     labelKey: 'com_system_one_type_score',
     helpKey: 'com_system_one_type_score_help',
   },
+  { value: 'box', labelKey: 'com_system_one_type_box', helpKey: 'com_system_one_type_box_help' },
 ];
 
 const ERROR_KEYS: Record<TSystemOneErrorCode, TranslationKeys> = {
@@ -64,8 +67,14 @@ export default function SystemOneView() {
     type: 'choice',
     instructions: '',
     rows: [emptyRow(0), emptyRow(1)],
+    images: [],
+    device: 'cpu',
   });
-  const request = useMemo(() => buildRequest(form), [form]);
+  const [preparingImages, setPreparingImages] = useState(false);
+  const [submittedImage, setSubmittedImage] = useState<string>();
+  const devices = startupConfig?.systemOneDevices ?? ['cpu'];
+  const device = devices.includes(form.device ?? 'cpu') ? (form.device ?? 'cpu') : devices[0];
+  const request = useMemo(() => buildRequest({ ...form, device }), [form, device]);
   useDocumentTitle(`${localize('com_system_one_title')} | LibreChat`);
 
   if (configLoading) {
@@ -110,7 +119,8 @@ export default function SystemOneView() {
   };
 
   const submit = () => {
-    if (request && !decision.isLoading) {
+    if (request && !decision.isLoading && !preparingImages) {
+      setSubmittedImage(form.images?.[0]);
       decision.mutate(request);
     }
   };
@@ -127,7 +137,7 @@ export default function SystemOneView() {
       );
     }
     if (decision.data) {
-      return <Answer answer={decision.data} />;
+      return <Answer answer={decision.data} image={submittedImage} />;
     }
     return (
       <p className="text-text-secondary text-sm">
@@ -155,6 +165,19 @@ export default function SystemOneView() {
           }}
         >
           <div className="flex flex-col gap-1.5">
+            <label htmlFor={`${formId}-device`} className="text-sm font-medium">
+              {localize('com_media_device')}
+            </label>
+            <DeviceSelect
+              id={`${formId}-device`}
+              value={device}
+              devices={devices}
+              disabled={decision.isLoading}
+              onChange={(value) => setForm((previous) => ({ ...previous, device: value }))}
+            />
+            <p className="text-text-secondary text-xs">{localize('com_system_one_device_help')}</p>
+          </div>
+          <div className="flex flex-col gap-1.5">
             <label htmlFor={`${formId}-record`} className="text-sm font-medium">
               {localize('com_system_one_record')}
             </label>
@@ -167,9 +190,18 @@ export default function SystemOneView() {
               onChange={(event) => setForm((prev) => ({ ...prev, record: event.target.value }))}
             />
             <p id={`${formId}-record-hint`} className="text-text-secondary text-xs">
-              {localize('com_system_one_record_hint')}
+              {localize('com_system_one_record_context_hint')}
             </p>
           </div>
+
+          <Images
+            images={form.images ?? []}
+            onChange={(images) => setForm((previous) => ({ ...previous, images }))}
+            maxImages={startupConfig?.systemOneImageLimits?.maxImages ?? 4}
+            maxImageBytes={startupConfig?.systemOneImageLimits?.maxImageBytes ?? 393216}
+            disabled={decision.isLoading}
+            onBusyChange={setPreparingImages}
+          />
 
           <fieldset className="flex flex-col gap-1.5">
             <legend className="mb-1.5 text-sm font-medium">
@@ -219,7 +251,7 @@ export default function SystemOneView() {
             </p>
           </div>
 
-          {type !== 'noul' && (
+          {(type === 'choice' || type === 'score') && (
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-1.5 text-sm font-medium">
                 {localize(type === 'choice' ? 'com_system_one_options' : 'com_system_one_levels')}
@@ -279,7 +311,12 @@ export default function SystemOneView() {
             </fieldset>
           )}
 
-          <Button type="submit" variant="submit" className="self-start" disabled={!request}>
+          <Button
+            type="submit"
+            variant="submit"
+            className="self-start"
+            disabled={!request || preparingImages || decision.isLoading}
+          >
             {decision.isLoading ? (
               <>
                 <Spinner className="size-4" />

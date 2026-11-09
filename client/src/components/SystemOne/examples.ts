@@ -10,6 +10,11 @@ type Example = {
 
 /** Translation keys only, so an example is filled in the language the page is shown in. */
 export const EXAMPLES: Record<TSystemOneQuestion['type'], Example> = {
+  box: {
+    record: 'com_system_one_example_box_record',
+    instructions: 'com_system_one_example_box_question',
+    rows: [],
+  },
   choice: {
     record: 'com_system_one_example_choice_record',
     instructions: 'com_system_one_example_choice_question',

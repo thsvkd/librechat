@@ -4565,6 +4565,15 @@ export const systemOneConfigSchema = z
     timeoutMs: z.number().int().min(1000).max(120_000).default(30_000),
     /** Longest record, in characters, a request may carry. */
     maxStateChars: z.number().int().min(1).max(200_000).default(20_000),
+    /** Devices supported by the configured decision front; omitted means CPU only. */
+    devices: z
+      .array(z.enum(['cpu', 'gpu']))
+      .min(1)
+      .max(2)
+      .default(['cpu']),
+    /** Compressed image limits stay under the app's 3 MiB JSON transport bound. */
+    maxImages: z.number().int().min(1).max(4).default(4),
+    maxImageBytes: z.number().int().min(1024).max(393216).default(393216),
     /** SSRF exemption list for a private decision service, the same contract as speech/OCR. */
     allowedAddresses: allowedAddressesSchema,
   })

@@ -89,7 +89,7 @@ function useObjectURL(blob?: Blob) {
   return url;
 }
 const selectClass =
-  'rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary';
+  'rounded-lg border border-border-light bg-surface-primary ps-3 pe-8 py-2 text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary';
 
 export default function VoiceView() {
   const localize = useLocalize();

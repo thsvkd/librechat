@@ -3225,6 +3225,9 @@ describe('System 1 configuration', () => {
       enabled: false,
       timeoutMs: 30_000,
       maxStateChars: 20_000,
+      devices: ['cpu'],
+      maxImages: 4,
+      maxImageBytes: 393216,
     });
   });
 
@@ -3236,7 +3239,12 @@ describe('System 1 configuration', () => {
       timeoutMs: 5000,
       maxStateChars: 1000,
     };
-    expect(configSchema.parse({ version: '1.0', systemOne }).systemOne).toEqual(systemOne);
+    expect(configSchema.parse({ version: '1.0', systemOne }).systemOne).toEqual({
+      ...systemOne,
+      devices: ['cpu'],
+      maxImages: 4,
+      maxImageBytes: 393216,
+    });
   });
 
   it('accepts an environment reference as the address, to be resolved on each request', () => {

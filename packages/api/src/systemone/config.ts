@@ -33,3 +33,18 @@ export function resolveSystemOne(raw: unknown): SystemOneResolution {
   }
   return { ok: true, value: { ...loaded.data, baseURL, apiKey } };
 }
+
+/** Public startup metadata; service addresses and credentials never leave the server. */
+export function getSystemOneCapability(raw: unknown): {
+  systemOneEnabled: boolean;
+  systemOneDevices: Array<'cpu' | 'gpu'>;
+  systemOneImageLimits: { maxImages: number; maxImageBytes: number };
+} {
+  const parsed = systemOneConfigSchema.safeParse(raw ?? {});
+  const config = parsed.success ? parsed.data : systemOneConfigSchema.parse({});
+  return {
+    systemOneEnabled: resolveSystemOne(raw).ok,
+    systemOneDevices: config.devices,
+    systemOneImageLimits: { maxImages: config.maxImages, maxImageBytes: config.maxImageBytes },
+  };
+}

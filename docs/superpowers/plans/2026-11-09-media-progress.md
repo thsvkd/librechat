@@ -30,6 +30,10 @@ The coordinator was notified that the rebuilt API artifacts are available for Li
 
 Task 2: minor (deferred): WAV validation currently checks the RIFF/WAVE signature and minimum header length, rather than validating complete WAV chunk structure. Reserved for final whole-branch review triage; excluded from this Important fix round.
 Task 2: fix round 1/5 (2 implementation findings addressed, 0 implementation findings open; scoped re-review pending — connection-time SSRF protection and full voice ingestion/connection deadline; commits `9bdc0a7`..`2971a02`).
+Task1 System1: shared schemaTDD5testsRED→GREEN forimage-only/device/limits/Box; API35testsPASS includesGPUadvertisement/countvalidation/publiccapabilities. UI12testsPASS forCPUdefault/image-onlyGPU/previewremoval/Box. macOScase-insensitive resolution first selected images.ts helper over Images.tsx; helper renamedprepare.ts and realcomponenttestpassed. ScopedESLint/importsorting/prettier/diffchecksPASS afterremovingnestedternaries. ClientproductionbuildPASS, combinedclient/API/provider/dataschemasfulltscPASS throughimplementer verification; explicitpubliccapabilityreturnannotationaddedforisolatedDeclarationsAPIbuildandbuildPASS.
+Gateway accepts/validatesdevicefield;6focusedtestsRED→GREEN, full932testsPASS (233.33s). Nochange to ASR/TTSmodelaliasrouting needed.
+H2O fullpairedCPU/GPUacceptance244requests incl231public:230/231decisionsagree,CPU206correct/GPU205; one50%boundaryflip. GPUlifecycleidleunload/reloadverified. H2OCPUdefaultserviceandGPUsidecarareseparatelyreviewed; actualproductiondeploymentpending.
+LighthousefirstattemptfailedbecauseGoogleChromeisnotinstalled, notbudget/appfailure. BundledPlaywrightChromiumexists; retrywithCHROME_PATHanddefaultbundledchannel. No thresholds changed.
 
 
 ## Task 2: voice integration fix round 2/5
@@ -55,3 +59,9 @@ Verification commands and outputs:
 - From the root: `git diff --check` — PASS, no diagnostics.
 
 Task 2: fix round 2/5 (1 implementation finding addressed, 0 implementation findings open; real browser rerun and scoped re-review pending — STT auto detection must omit the upstream language field; commits `9f1f567`..`f4b616e`). The deferred WAV structural-validation Minor remains outside this integration fix.
+Task2fixround2 scopedreviewAPPROVED:60/60voice+SSRFAgenttests independentlypassed; auto language omission preservesCPU/GPU andexplicitko/en.
+ActualmodelbrowserflowPASS48.5s: privateExpress/JWT→livegateway/H2O→CPU/GPU TTSplayback/WAVdownload→CPU/GPU automaticSTT/transcriptdownload→CPU/GPU image-onlyBox→overlay; mobile390px nohorizontaloverflow and no pageerrors. Firstbrowserharnessvariant scrubbedcredentialenv bydesign(mockprofile); replacedwithisolatedlocal-liveprofile. A later testfailurewasnon-exactTranscriptlocator matchingTranscriptiondevice; exacttextboxlocatorfixed, no productchange. RealSTTauto400 integrationfinding was fixedandreviewed separately.
+Visualinspection:desktop/mobileVoice andSystem1Boxscreenshots checked; native select endpadding increased forarrowroom andBox gets contrastingsemanticring. Updatedrecordhint toincludeimages (oldtext-onlyhintwasnowmisleading). These are reversiblepresentation changes; no extra modelbenchmarks required.
+LighthousePASS afterbundledChromiumretry: LCP3483.535ms<4500,CLS0.017901<0.1,TBT62.414ms<500;1testpassed1.7min. Noauth/configread/performancebudgetregression observed.
+H2OproductionCPUdefaultandlazyGPUdeployed; authenticatedfront/publicHTTPSgateway CPU/GPU and image-onlyBox both200, health8080/8750/8761/8743/8773 all200. DefaulturllibUAwasblockedbyexistingCloudflare1010; standardbrowserUApassed withoutsecurityconfigchange.
+CanonicalhomelabconfigvalidatedagainstnewconfigSchema; branchmedia/cpu-gpu commit9f03713 (notappliedyet), current25fileswereallidenticalbeforeedit. Addedvoiceusingexistingaudiosecret, System1devices/90sectimeout, image media-20261109a. Noingress/firewallchange.

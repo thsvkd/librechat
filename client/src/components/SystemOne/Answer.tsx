@@ -1,13 +1,17 @@
 import type { TSystemOneResponse } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
+import Box from './Box';
 
 const percent = (value: number) => Math.round(value * 100);
 
-export default function Answer({ answer }: { answer: TSystemOneResponse }) {
+export default function Answer({ answer, image }: { answer: TSystemOneResponse; image?: string }) {
   const localize = useLocalize();
   const yes = localize('com_ui_yes');
   const no = localize('com_ui_no');
+  if (answer.type === 'box') {
+    return <Box answer={answer} image={image} />;
+  }
 
   const headline = {
     choice: answer.choice ?? '',
@@ -25,7 +29,7 @@ export default function Answer({ answer }: { answer: TSystemOneResponse }) {
     }
     return answer.type === 'score' && answer.legend?.[key] ? `${key}: ${answer.legend[key]}` : key;
   };
-  const notes: Record<TSystemOneResponse['type'], TranslationKeys | null> = {
+  const notes: Record<Exclude<TSystemOneResponse['type'], 'box'>, TranslationKeys | null> = {
     choice: null,
     noul: 'com_system_one_result_noul',
     score: 'com_system_one_result_score',

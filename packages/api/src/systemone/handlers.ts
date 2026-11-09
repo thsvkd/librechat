@@ -66,6 +66,23 @@ export function createSystemOneHandler({ fetch }: SystemOneHandlerDeps) {
       fail(res, 'too_long');
       return;
     }
+    if (!config.devices.includes(parsed.data.device ?? 'cpu')) {
+      fail(res, 'invalid_request');
+      return;
+    }
+    const images = parsed.data.images ?? [];
+    if (
+      images.length > config.maxImages ||
+      images.some((image) => {
+        const encodedLength = image.length - image.indexOf(',') - 1;
+        const bytes =
+          (encodedLength * 3) / 4 - (Number(image.endsWith('=')) + Number(image.endsWith('==')));
+        return bytes > config.maxImageBytes;
+      })
+    ) {
+      fail(res, 'too_long');
+      return;
+    }
 
     const target = `${config.baseURL}/v1/decisions`;
     /* SSRF guard, the same contract as speech/OCR: the operator's YAML chooses the host, but a

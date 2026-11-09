@@ -21,7 +21,7 @@ const idle = (): Decision => ({
 });
 
 let mockDecision: Decision;
-let mockStartupConfig: { systemOneEnabled?: boolean };
+let mockStartupConfig: { systemOneEnabled?: boolean; systemOneDevices?: Array<'cpu' | 'gpu'> };
 
 jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => ({ data: mockStartupConfig, isLoading: false }),
@@ -75,7 +75,7 @@ async function fillForm(user: ReturnType<typeof userEvent.setup>) {
 describe('SystemOneView', () => {
   beforeEach(() => {
     mockDecision = idle();
-    mockStartupConfig = { systemOneEnabled: true };
+    mockStartupConfig = { systemOneEnabled: true, systemOneDevices: ['cpu', 'gpu'] };
   });
 
   it('sends users away when System 1 is off', () => {
@@ -97,6 +97,7 @@ describe('SystemOneView', () => {
 
     expect(mockDecision.mutate).toHaveBeenCalledWith({
       state: 'Checkout returns HTTP 500.',
+      device: 'cpu',
       question: {
         type: 'choice',
         instructions: 'Which priority?',
@@ -116,6 +117,7 @@ describe('SystemOneView', () => {
     expect(screen.queryByLabelText(/^com_system_one_option_name/)).not.toBeInTheDocument();
     expect(mockDecision.mutate).toHaveBeenCalledWith({
       state: 'Refund approved.',
+      device: 'cpu',
       question: { type: 'noul', instructions: 'Is it final?' },
     });
   });
@@ -183,5 +185,37 @@ describe('SystemOneView', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(message);
     await user.click(screen.getByRole('button', { name: 'com_ui_retry' }));
     expect(mockDecision.mutate).toHaveBeenCalledTimes(1);
+  });
+  it('submits an image-only GPU decision and removes attachments', async () => {
+    const user = userEvent.setup();
+    renderView();
+    await user.click(screen.getByRole('radio', { name: 'com_system_one_type_noul' }));
+    await user.type(screen.getByLabelText('com_system_one_instructions'), 'Is there a receipt?');
+    const uri =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0xkAAAAASUVORK5CYII=';
+    const file = new File([Buffer.from(uri.split(',')[1], 'base64')], 'receipt.png', {
+      type: 'image/png',
+    });
+    await user.upload(screen.getByLabelText('com_system_one_images'), file);
+    expect(await screen.findByAltText('com_system_one_image_alt:1')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('com_media_device'), 'gpu');
+    await user.click(screen.getByRole('button', { name: 'com_system_one_ask' }));
+    expect(mockDecision.mutate).toHaveBeenCalledWith({
+      state: '',
+      question: { type: 'noul', instructions: 'Is there a receipt?' },
+      images: [uri],
+      device: 'gpu',
+    });
+    await user.click(screen.getByRole('button', { name: 'com_system_one_image_remove:1' }));
+    expect(screen.queryByAltText('com_system_one_image_alt:1')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'com_system_one_ask' })).toBeDisabled();
+  });
+  it('offers Box grounding only when one image is attached', async () => {
+    const user = userEvent.setup();
+    renderView();
+    await user.click(screen.getByRole('radio', { name: 'com_system_one_type_box' }));
+    await user.type(screen.getByLabelText('com_system_one_instructions'), 'the entire receipt');
+    expect(screen.getByRole('button', { name: 'com_system_one_ask' })).toBeDisabled();
+    expect(screen.queryByLabelText('com_system_one_option_name:1')).not.toBeInTheDocument();
   });
 });

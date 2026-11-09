@@ -245,3 +245,32 @@ describe('createSystemOneHandler', () => {
     expect(json).toHaveBeenCalledWith({ code: 'unavailable' });
   });
 });
+
+describe('System1 media validation', () => {
+  it('refuses a GPU the configured service does not advertise', async () => {
+    const { status } = await run({ body: { ...request, device: 'gpu' } });
+    expect(status).toHaveBeenCalledWith(400);
+    expect(seen.path).toBeUndefined();
+  });
+  it('keeps device and image attachments on a supported request', async () => {
+    const body = {
+      ...request,
+      device: 'gpu',
+      images: ['data:image/png;base64,aGVsbG8='],
+    } as TSystemOneRequest;
+    const { status } = await run({ body, config: systemOne({ devices: ['cpu', 'gpu'] }) });
+    expect(status).not.toHaveBeenCalled();
+    expect(seen.body).toEqual(body);
+  });
+  it('enforces the configured attachment count before sending any bytes', async () => {
+    const { status } = await run({
+      body: {
+        ...request,
+        images: ['data:image/png;base64,aGVsbG8=', 'data:image/png;base64,aGVsbG8='],
+      },
+      config: systemOne({ maxImages: 1 }),
+    });
+    expect(status).toHaveBeenCalledWith(413);
+    expect(seen.path).toBeUndefined();
+  });
+});

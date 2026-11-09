@@ -1,0 +1,12 @@
+# System1 images and voice workspace
+
+User explicitly requested continuing CPU-default H2O deployment, then adding images and a CPU/GPU selector to ai.thsvkd.dev/system1, a CPU/GPU selector for transcription, and a separate STT/TTS navigation tab like System1. All work and deployment are authorized. Avoid repeated approval questions.
+
+## Architecture
+Keep existing System1 page and official H2O schema/probabilities. Add up to four local raster attachments with previews/removal; data URI only, no remote image fetching. Select CPU(default)/GPU explicitly. The authenticated H2O front accepts a `device` field, strips it before sending the official shim, and routes to CPU 8741 or GPU 8771. Both paths use unchanged BF16 weights and two-way default; Box stays causal. GPU facade uses lazy load and idle release. Existing gateway forwards validated `device`. Existing clients without it use CPU after deployment.
+
+Add a separate authenticated `/voice` workspace/sidebar entry with two panels/modes: transcription upload (STT) and text to speech (TTS). Both default CPU, offer GPU. STT uses gateway `asr` vs `asr-hq`; TTS uses `tts` vs `tts-hq`. Support Korean/English and auto STT. Display transcript with copy/download, and audio playback/WAV download. Show busy/error/retry/cancel and release browser object URLs. No voice cloning or MP3 requirement.
+
+Use shared typed request/response/config modules, React Query, existing UI primitives, semantic colors and localization via useLocalize (English keys only per AGENTS). Server proxies hold all keys; no secret/client URL in startup. New backend behavior in packages/api TS, legacy api only wires routes. New voice config is disabled by default; deployment supplies gateway URL, audio key environment reference, model mapping and allowed address. Keep SSRF checks, JWT auth, bounds and redirect refusal. Bound upload, input chars and response sizes; operator config owns limits/timeouts. Do not log audio/images/text or return provider errors verbatim. Existing chat/speech endpoints stay compatible.
+
+The public site is behind Cloudflare Access. Verify with test account/internal app plus production-authenticated API; do not weaken protection. Deployment values live in canonical Mac mini homelab-deploy repo, source in LibreChat main6014cd3 (isolated media/cpu-gpu clone on Mac Studio); transfer a feature branch back without overwriting Mac mini main/untracked files. Build candidate image and preserve existing image/config backups before app recreation. No main oMLX restart.

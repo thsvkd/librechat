@@ -1,4 +1,4 @@
-import { resolveSystemOne } from './config';
+import { resolveSystemOne, getSystemOneCapability } from './config';
 
 const on = { enabled: true, baseURL: 'http://127.0.0.1:8742', apiKey: 'plain-key' };
 
@@ -27,6 +27,9 @@ describe('resolveSystemOne', () => {
         apiKey: 'plain-key',
         timeoutMs: 30_000,
         maxStateChars: 20_000,
+        devices: ['cpu'],
+        maxImages: 4,
+        maxImageBytes: 393216,
       },
     });
   });
@@ -63,6 +66,26 @@ describe('resolveSystemOne', () => {
     expect(resolveSystemOne({ ...on, apiKey: '${SYSTEM_ONE_SPEC_KEY}' })).toEqual({
       ok: false,
       error: { code: 'bad_key' },
+    });
+  });
+});
+
+describe('public System1 capabilities', () => {
+  it('publishes only device and attachment limits', () => {
+    expect(typeof getSystemOneCapability).toBe('function');
+    expect(
+      getSystemOneCapability({
+        enabled: true,
+        baseURL: 'https://h2o.test',
+        apiKey: 'secret',
+        devices: ['cpu', 'gpu'],
+        maxImages: 2,
+        maxImageBytes: 12345,
+      }),
+    ).toEqual({
+      systemOneEnabled: true,
+      systemOneDevices: ['cpu', 'gpu'],
+      systemOneImageLimits: { maxImages: 2, maxImageBytes: 12345 },
     });
   });
 });
