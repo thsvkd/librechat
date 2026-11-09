@@ -129,6 +129,39 @@ describe('SystemOneView', () => {
     expect(screen.getByText('7%')).toBeInTheDocument();
   });
 
+  it('explains the selected type and fills an example only while the form is empty', async () => {
+    const user = userEvent.setup();
+    renderView();
+    expect(screen.getByText('com_system_one_type_choice_help')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'com_system_one_type_score' }));
+    expect(screen.getByText('com_system_one_type_score_help')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'com_system_one_example_load' }));
+    expect(screen.getByLabelText('com_system_one_record')).toHaveValue(
+      'com_system_one_example_score_record',
+    );
+    expect(screen.getAllByLabelText(/^com_system_one_level_description/)).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'com_system_one_ask' })).toBeEnabled();
+    expect(
+      screen.queryByRole('button', { name: 'com_system_one_example_load' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows a score with each step beside its description', () => {
+    mockDecision.data = {
+      type: 'score',
+      score: 1.4,
+      confidence: 0.6,
+      probabilities: { '1': 0.6, '2': 0.4 },
+      legend: { '1': 'Low', '2': 'High' },
+    };
+    renderView();
+    expect(screen.getByText('1: Low')).toBeInTheDocument();
+    expect(screen.getByText('2: High')).toBeInTheDocument();
+    expect(screen.getByText('com_system_one_result_score')).toBeInTheDocument();
+  });
+
   it('marks the form busy while the model answers', () => {
     mockDecision.isLoading = true;
     const { container } = renderView();
