@@ -3892,7 +3892,7 @@
   "com_voice_korean": "Korean",
   "com_voice_english": "English",
   "com_voice_file": "Audio file",
-  "com_voice_upload_limit": "Maximum upload: {{mb}} MiB. Files are processed without saving a history.",
+  "com_voice_upload_limit": "Maximum upload: {{mb}} MiB. Tasks and results stay available when switching pages, until you sign out or reload.",
   "com_voice_remove_file": "Remove file",
   "com_voice_transcribe": "Transcribe",
   "com_voice_generate": "Generate speech",

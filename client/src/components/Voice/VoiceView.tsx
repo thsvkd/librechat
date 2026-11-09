@@ -1,14 +1,17 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useAtom } from 'jotai';
 import { Navigate } from 'react-router-dom';
 import { Button, Input, Spinner, Textarea } from '@librechat/client';
-import type { TVoiceDevice, TVoiceErrorCode } from 'librechat-data-provider';
+import type { TVoiceErrorCode } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
+import { formAtom, speechAtom, transcriptionAtom, useVoiceStore } from './session';
 import { useVoiceTranscription, useVoiceSpeech } from '~/data-provider/Voice';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import DeviceSelect from '~/components/Media/DeviceSelect';
 import { useDocumentTitle, useLocalize } from '~/hooks';
 import { useGetStartupConfig } from '~/data-provider';
+import { useOperation } from './operation';
 
 const ERROR_KEYS: Record<TVoiceErrorCode, TranslationKeys> = {
   invalid_request: 'com_voice_error_invalid_request',
@@ -18,63 +21,6 @@ const ERROR_KEYS: Record<TVoiceErrorCode, TranslationKeys> = {
   timeout: 'com_voice_error_timeout',
   unavailable: 'com_voice_error_unavailable',
 };
-function errorKey(error: unknown): TranslationKeys {
-  const code = (error as { code?: string } | null)?.code;
-  return code && Object.hasOwn(ERROR_KEYS, code)
-    ? ERROR_KEYS[code as TVoiceErrorCode]
-    : ERROR_KEYS.unavailable;
-}
-/** A cancelled or replaced request cannot publish a late result. */
-function useOperation<T>() {
-  const active = useRef<AbortController | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState<TranslationKeys>();
-  const [cancelled, setCancelled] = useState(false);
-  useEffect(
-    () => () => {
-      const controller = active.current;
-      active.current = null;
-      controller?.abort();
-    },
-    [],
-  );
-  const clear = () => {
-    const controller = active.current;
-    active.current = null;
-    controller?.abort();
-    setBusy(false);
-    setData(undefined);
-    setError(undefined);
-    setCancelled(false);
-  };
-  const cancel = () => {
-    clear();
-    setCancelled(true);
-  };
-  const run = async (request: (signal: AbortSignal) => Promise<T>) => {
-    clear();
-    const controller = new AbortController();
-    active.current = controller;
-    setBusy(true);
-    try {
-      const result = await request(controller.signal);
-      if (active.current === controller) {
-        setData(result);
-      }
-    } catch (failure) {
-      if (active.current === controller) {
-        setError(errorKey(failure));
-      }
-    } finally {
-      if (active.current === controller) {
-        active.current = null;
-        setBusy(false);
-      }
-    }
-  };
-  return { busy, data, error, cancelled, clear, cancel, run, setError };
-}
 function useObjectURL(blob?: Blob) {
   const [url, setURL] = useState<string>();
   useEffect(() => {
@@ -98,15 +44,11 @@ export default function VoiceView() {
   const { data: startup, isLoading } = useGetStartupConfig();
   const transcription = useVoiceTranscription();
   const speech = useVoiceSpeech();
-  const stt = useOperation<{ text: string }>();
-  const tts = useOperation<Blob>();
-  const [file, setFile] = useState<File>();
+  const stt = useOperation(transcriptionAtom);
+  const tts = useOperation(speechAtom);
+  const [form, setForm] = useAtom(formAtom, { store: useVoiceStore() });
+  const { file, sttDevice, ttsDevice, sttLanguage, ttsLanguage, input } = form;
   const inputRef = useRef<HTMLInputElement>(null);
-  const [sttDevice, setSttDevice] = useState<TVoiceDevice>('cpu');
-  const [ttsDevice, setTtsDevice] = useState<TVoiceDevice>('cpu');
-  const [sttLanguage, setSttLanguage] = useState<'auto' | 'ko' | 'en'>('auto');
-  const [ttsLanguage, setTtsLanguage] = useState<'ko' | 'en'>('ko');
-  const [input, setInput] = useState('');
   const [copyState, setCopyState] = useState<'copied' | 'failed'>();
   const textBlob = useMemo(
     () => (stt.data ? new Blob([stt.data.text], { type: 'text/plain;charset=utf-8' }) : undefined),
@@ -139,7 +81,7 @@ export default function VoiceView() {
   };
   const removeFile = () => {
     resetSTT();
-    setFile(undefined);
+    setForm((previous) => ({ ...previous, file: undefined }));
     if (inputRef.current) {
       inputRef.current.value = '';
     }
@@ -158,7 +100,7 @@ export default function VoiceView() {
       {operation.cancelled && <p role="status">{localize('com_voice_cancelled')}</p>}
       {operation.error && (
         <p role="alert" className="text-text-primary">
-          {localize(operation.error)}
+          {localize(ERROR_KEYS[operation.error])}
         </p>
       )}
     </>
@@ -196,7 +138,7 @@ export default function VoiceView() {
                       value={sttDevice}
                       onChange={(value) => {
                         resetSTT();
-                        setSttDevice(value);
+                        setForm((previous) => ({ ...previous, sttDevice: value }));
                       }}
                     />
                   </div>
@@ -210,7 +152,7 @@ export default function VoiceView() {
                         const value = event.target.value;
                         if (value === 'auto' || value === 'ko' || value === 'en') {
                           resetSTT();
-                          setSttLanguage(value);
+                          setForm((previous) => ({ ...previous, sttLanguage: value }));
                         }
                       }}
                     >
@@ -234,12 +176,12 @@ export default function VoiceView() {
                       resetSTT();
                       const selected = event.target.files?.[0];
                       if (selected && (selected.size > maxUploadBytes || selected.size === 0)) {
-                        setFile(undefined);
+                        setForm((previous) => ({ ...previous, file: undefined }));
                         event.target.value = '';
-                        stt.setError(ERROR_KEYS.too_large);
+                        stt.setError('too_large');
                         return;
                       }
-                      setFile(selected);
+                      setForm((previous) => ({ ...previous, file: selected }));
                     }}
                   />
                   <p id={`${id}-limit`} className="text-text-secondary text-sm">
@@ -248,9 +190,12 @@ export default function VoiceView() {
                     })}
                   </p>
                   {file && (
-                    <Button variant="outline" onClick={removeFile}>
-                      {localize('com_voice_remove_file')}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="text-text-secondary text-sm break-all">{file.name}</span>
+                      <Button variant="outline" onClick={removeFile}>
+                        {localize('com_voice_remove_file')}
+                      </Button>
+                    </div>
                   )}
                 </div>
               </fieldset>
@@ -329,7 +274,7 @@ export default function VoiceView() {
                       value={ttsDevice}
                       onChange={(value) => {
                         resetTTS();
-                        setTtsDevice(value);
+                        setForm((previous) => ({ ...previous, ttsDevice: value }));
                       }}
                     />
                   </div>
@@ -343,7 +288,7 @@ export default function VoiceView() {
                         const value = event.target.value;
                         if (value === 'ko' || value === 'en') {
                           resetTTS();
-                          setTtsLanguage(value);
+                          setForm((previous) => ({ ...previous, ttsLanguage: value }));
                         }
                       }}
                     >
@@ -361,7 +306,8 @@ export default function VoiceView() {
                     value={input}
                     onChange={(event) => {
                       resetTTS();
-                      setInput(event.target.value);
+                      const input = event.target.value;
+                      setForm((previous) => ({ ...previous, input }));
                     }}
                     aria-describedby={`${id}-chars`}
                   />

@@ -40,6 +40,7 @@ import { useUserTermsQuery, useGetStartupConfig } from '~/data-provider';
 import { MobileDrawerScrim } from '~/components/UnifiedSidebar/mobile';
 import { BillingReconcile } from '~/components/Billing/useReconcile';
 import AnalyticsConsent from '~/components/System/AnalyticsConsent';
+import { VoiceSessionProvider } from '~/components/Voice/session';
 import useKeyboardShortcuts from '~/hooks/useKeyboardShortcuts';
 import useDrawerDismiss from '~/hooks/Nav/useDrawerDismiss';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
@@ -222,7 +223,9 @@ function RootLayout() {
                         ready={isConfigReady && configError == null}
                         userId={user?.id}
                       >
-                        <Outlet />
+                        <VoiceSessionProvider key={user?.id}>
+                          <Outlet />
+                        </VoiceSessionProvider>
                       </MCPAppsPolicyProvider>
                     </div>
                     {/* Without the strip the scrim exists only for the travel:
