@@ -1,4 +1,5 @@
 import type { TSystemOneResponse } from 'librechat-data-provider';
+import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
 
 const percent = (value: number) => Math.round(value * 100);
@@ -22,8 +23,14 @@ export default function Answer({ answer }: { answer: TSystemOneResponse }) {
     if (answer.type === 'noul') {
       return key === 'true' ? yes : no;
     }
-    return answer.type === 'score' && answer.legend?.[key] ? answer.legend[key] : key;
+    return answer.type === 'score' && answer.legend?.[key] ? `${key}: ${answer.legend[key]}` : key;
   };
+  const notes: Record<TSystemOneResponse['type'], TranslationKeys | null> = {
+    choice: null,
+    noul: 'com_system_one_result_noul',
+    score: 'com_system_one_result_score',
+  };
+  const note = notes[answer.type];
 
   return (
     <div className="flex flex-col gap-4">
@@ -32,8 +39,9 @@ export default function Answer({ answer }: { answer: TSystemOneResponse }) {
         <p className="text-text-secondary text-sm">
           {localize('com_system_one_confidence', { percent: percent(answer.confidence) })}
         </p>
+        {note && <p className="text-text-secondary mt-1 text-xs">{localize(note)}</p>}
       </div>
-      <ul className="flex flex-col gap-2">
+      <ul aria-label={localize('com_system_one_probabilities')} className="flex flex-col gap-2">
         {rows.map(([key, value]) => (
           <li
             key={key}

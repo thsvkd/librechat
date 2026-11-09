@@ -11,12 +11,25 @@ import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { useDocumentTitle, useLocalize } from '~/hooks';
 import { buildRequest } from './build';
+import { EXAMPLES } from './examples';
 import Answer from './Answer';
 
-const QUESTION_TYPES: Array<{ value: TSystemOneQuestion['type']; labelKey: TranslationKeys }> = [
-  { value: 'choice', labelKey: 'com_system_one_type_choice' },
-  { value: 'noul', labelKey: 'com_system_one_type_noul' },
-  { value: 'score', labelKey: 'com_system_one_type_score' },
+const QUESTION_TYPES: Array<{
+  value: TSystemOneQuestion['type'];
+  labelKey: TranslationKeys;
+  helpKey: TranslationKeys;
+}> = [
+  {
+    value: 'choice',
+    labelKey: 'com_system_one_type_choice',
+    helpKey: 'com_system_one_type_choice_help',
+  },
+  { value: 'noul', labelKey: 'com_system_one_type_noul', helpKey: 'com_system_one_type_noul_help' },
+  {
+    value: 'score',
+    labelKey: 'com_system_one_type_score',
+    helpKey: 'com_system_one_type_score_help',
+  },
 ];
 
 const ERROR_KEYS: Record<TSystemOneErrorCode, TranslationKeys> = {
@@ -79,6 +92,22 @@ export default function SystemOneView() {
     setForm((prev) => ({ ...prev, rows: prev.rows.filter((row) => row.id !== id) }));
   const addRow = () =>
     setForm((prev) => ({ ...prev, rows: [...prev.rows, emptyRow(nextRowId.current++)] }));
+  const isBlank = !record && !instructions && rows.every((row) => !row.name && !row.description);
+  const fillExample = () => {
+    const example = EXAMPLES[type];
+    setForm((prev) => ({
+      ...prev,
+      record: localize(example.record),
+      instructions: localize(example.instructions),
+      rows: example.rows.length
+        ? example.rows.map(([name, description]) => ({
+            id: nextRowId.current++,
+            name: name ? localize(name) : '',
+            description: localize(description),
+          }))
+        : prev.rows,
+    }));
+  };
 
   const submit = () => {
     if (request && !decision.isLoading) {
@@ -134,8 +163,12 @@ export default function SystemOneView() {
               rows={8}
               value={record}
               placeholder={localize('com_system_one_record_placeholder')}
+              aria-describedby={`${formId}-record-hint`}
               onChange={(event) => setForm((prev) => ({ ...prev, record: event.target.value }))}
             />
+            <p id={`${formId}-record-hint`} className="text-text-secondary text-xs">
+              {localize('com_system_one_record_hint')}
+            </p>
           </div>
 
           <fieldset className="flex flex-col gap-1.5">
@@ -156,6 +189,16 @@ export default function SystemOneView() {
                 </label>
               ))}
             </div>
+            <p className="text-text-secondary text-xs">
+              {localize(
+                (QUESTION_TYPES.find((item) => item.value === type) ?? QUESTION_TYPES[0]).helpKey,
+              )}
+            </p>
+            {isBlank && (
+              <Button type="button" variant="outline" className="self-start" onClick={fillExample}>
+                {localize('com_system_one_example_load')}
+              </Button>
+            )}
           </fieldset>
 
           <div className="flex flex-col gap-1.5">
@@ -166,10 +209,14 @@ export default function SystemOneView() {
               id={`${formId}-instructions`}
               value={instructions}
               placeholder={localize('com_system_one_instructions_placeholder')}
+              aria-describedby={`${formId}-instructions-hint`}
               onChange={(event) =>
                 setForm((prev) => ({ ...prev, instructions: event.target.value }))
               }
             />
+            <p id={`${formId}-instructions-hint`} className="text-text-secondary text-xs">
+              {localize('com_system_one_instructions_hint')}
+            </p>
           </div>
 
           {type !== 'noul' && (
@@ -177,6 +224,11 @@ export default function SystemOneView() {
               <legend className="mb-1.5 text-sm font-medium">
                 {localize(type === 'choice' ? 'com_system_one_options' : 'com_system_one_levels')}
               </legend>
+              <p className="text-text-secondary -mt-1 text-xs">
+                {localize(
+                  type === 'choice' ? 'com_system_one_options_hint' : 'com_system_one_levels_hint',
+                )}
+              </p>
               {rows.map((row, index) => (
                 <div key={row.id} className="flex items-center gap-2">
                   {type === 'choice' && (
@@ -200,7 +252,12 @@ export default function SystemOneView() {
                     size="icon"
                     variant="ghost"
                     disabled={rows.length <= 2}
-                    aria-label={localize('com_system_one_remove_option', { number: index + 1 })}
+                    aria-label={localize(
+                      type === 'choice'
+                        ? 'com_system_one_remove_option'
+                        : 'com_system_one_remove_level',
+                      { number: index + 1 },
+                    )}
                     onClick={() => removeRow(row.id)}
                   >
                     <X className="size-4" aria-hidden="true" />
@@ -215,7 +272,9 @@ export default function SystemOneView() {
                 onClick={addRow}
               >
                 <Plus className="size-4" aria-hidden="true" />
-                {localize('com_system_one_add_option')}
+                {localize(
+                  type === 'choice' ? 'com_system_one_add_option' : 'com_system_one_add_level',
+                )}
               </Button>
             </fieldset>
           )}
