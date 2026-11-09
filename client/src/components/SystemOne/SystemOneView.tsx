@@ -1,16 +1,15 @@
 import { useId, useMemo, useRef, useState } from 'react';
-import { Plus, X } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
+import { ListChecks, Plus, X } from 'lucide-react';
 import { SYSTEM_ONE_MAX_OPTIONS } from 'librechat-data-provider';
-import { Button, Input, Spinner, Textarea } from '@librechat/client';
+import { Button, EmptyState, Input, Radio, Spinner, Textarea } from '@librechat/client';
 import type { TSystemOneQuestion, TSystemOneErrorCode } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import type { Form, Row } from './build';
 import { useGetStartupConfig, useSystemOneDecision } from '~/data-provider';
-import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
-import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import DeviceSelect from '~/components/Media/DeviceSelect';
 import { useDocumentTitle, useLocalize } from '~/hooks';
+import Workspace from '~/components/Media/Workspace';
 import { buildRequest } from './build';
 import { EXAMPLES } from './examples';
 import Answer from './Answer';
@@ -59,7 +58,6 @@ export default function SystemOneView() {
   const localize = useLocalize();
   const formId = useId();
   const nextRowId = useRef(2);
-  const isSmallScreen = useDrawerViewport();
   const { data: startupConfig, isLoading: configLoading } = useGetStartupConfig();
   const decision = useSystemOneDecision();
   const [form, setForm] = useState<Form>({
@@ -126,6 +124,14 @@ export default function SystemOneView() {
   };
 
   const renderResult = () => {
+    if (decision.isLoading) {
+      return (
+        <div role="status" className="text-text-secondary flex items-center gap-2 py-8 text-sm">
+          <Spinner className="size-4" />
+          {localize('com_system_one_asking')}
+        </div>
+      );
+    }
     if (decision.isError) {
       return (
         <div role="alert" className="flex flex-col items-start gap-3 text-sm">
@@ -139,32 +145,24 @@ export default function SystemOneView() {
     if (decision.data) {
       return <Answer answer={decision.data} image={submittedImage} />;
     }
-    return (
-      <p className="text-text-secondary text-sm">
-        {localize(decision.isLoading ? 'com_system_one_asking' : 'com_system_one_empty')}
-      </p>
-    );
+    return <EmptyState icon={ListChecks} description={localize('com_system_one_empty')} />;
   };
 
   return (
-    <div className="bg-surface-primary-alt text-text-primary flex h-full w-full min-w-0 flex-col">
-      <header className="flex min-h-14 w-full shrink-0 items-center gap-3 px-4 py-3 sm:px-5 md:px-6 lg:px-8">
-        {isSmallScreen && <OpenSidebar />}
-        <div className="min-w-0">
-          <h1 className="text-base font-semibold">{localize('com_system_one_title')}</h1>
-          <p className="text-text-secondary text-sm">{localize('com_system_one_description')}</p>
-        </div>
-      </header>
-      <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-4 pb-6 sm:px-5 md:px-6 lg:grid-cols-2 lg:px-8">
+    <Workspace
+      title={localize('com_system_one_title')}
+      description={localize('com_system_one_description')}
+    >
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <form
-          className="flex min-w-0 flex-col gap-4"
+          className="border-border-light bg-surface-primary flex min-w-0 flex-col gap-6 rounded-xl border p-4 sm:p-6"
           aria-busy={decision.isLoading}
           onSubmit={(event) => {
             event.preventDefault();
             submit();
           }}
         >
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <label htmlFor={`${formId}-device`} className="text-sm font-medium">
               {localize('com_media_device')}
             </label>
@@ -177,7 +175,7 @@ export default function SystemOneView() {
             />
             <p className="text-text-secondary text-xs">{localize('com_system_one_device_help')}</p>
           </div>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <label htmlFor={`${formId}-record`} className="text-sm font-medium">
               {localize('com_system_one_record')}
             </label>
@@ -203,24 +201,26 @@ export default function SystemOneView() {
             onBusyChange={setPreparingImages}
           />
 
-          <fieldset className="flex flex-col gap-1.5">
-            <legend className="mb-1.5 text-sm font-medium">
+          <fieldset className="flex flex-col gap-2">
+            <legend id={`${formId}-type-label`} className="mb-2 text-sm font-medium">
               {localize('com_system_one_question_type')}
             </legend>
-            <div className="flex flex-wrap gap-4">
-              {QUESTION_TYPES.map(({ value, labelKey }) => (
-                <label key={value} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name={`${formId}-type`}
-                    value={value}
-                    checked={type === value}
-                    onChange={() => setForm((prev) => ({ ...prev, type: value }))}
-                  />
-                  {localize(labelKey)}
-                </label>
-              ))}
-            </div>
+            <Radio
+              aria-labelledby={`${formId}-type-label`}
+              value={type}
+              options={QUESTION_TYPES.map(({ value, labelKey }) => ({
+                value,
+                label: localize(labelKey),
+              }))}
+              wrap
+              disabled={decision.isLoading}
+              onChange={(value) => {
+                const selected = QUESTION_TYPES.find((item) => item.value === value);
+                if (selected) {
+                  setForm((prev) => ({ ...prev, type: selected.value }));
+                }
+              }}
+            />
             <p className="text-text-secondary text-xs">
               {localize(
                 (QUESTION_TYPES.find((item) => item.value === type) ?? QUESTION_TYPES[0]).helpKey,
@@ -233,7 +233,7 @@ export default function SystemOneView() {
             )}
           </fieldset>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <label htmlFor={`${formId}-instructions`} className="text-sm font-medium">
               {localize('com_system_one_instructions')}
             </label>
@@ -253,19 +253,22 @@ export default function SystemOneView() {
 
           {(type === 'choice' || type === 'score') && (
             <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1.5 text-sm font-medium">
+              <legend className="mb-2 text-sm font-medium">
                 {localize(type === 'choice' ? 'com_system_one_options' : 'com_system_one_levels')}
               </legend>
-              <p className="text-text-secondary -mt-1 text-xs">
+              <p className="text-text-secondary text-xs">
                 {localize(
                   type === 'choice' ? 'com_system_one_options_hint' : 'com_system_one_levels_hint',
                 )}
               </p>
               {rows.map((row, index) => (
-                <div key={row.id} className="flex items-center gap-2">
+                <div
+                  key={row.id}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:flex sm:items-center"
+                >
                   {type === 'choice' && (
                     <Input
-                      className="w-1/3"
+                      className="min-w-0 sm:w-1/3"
                       value={row.name}
                       aria-label={localize('com_system_one_option_name', { number: index + 1 })}
                       placeholder={localize('com_system_one_option_name', { number: index + 1 })}
@@ -273,7 +276,7 @@ export default function SystemOneView() {
                     />
                   )}
                   <Input
-                    className="flex-1"
+                    className="col-start-1 min-w-0 flex-1"
                     value={row.description}
                     aria-label={localize(descriptionKey, { number: index + 1 })}
                     placeholder={localize(descriptionKey, { number: index + 1 })}
@@ -283,6 +286,7 @@ export default function SystemOneView() {
                     type="button"
                     size="icon"
                     variant="ghost"
+                    className="col-start-2 row-start-1"
                     disabled={rows.length <= 2}
                     aria-label={localize(
                       type === 'choice'
@@ -331,7 +335,7 @@ export default function SystemOneView() {
         <section
           aria-live="polite"
           aria-labelledby={`${formId}-answer`}
-          className="border-border-light bg-surface-primary min-w-0 self-start rounded-lg border p-5"
+          className="border-border-light bg-surface-primary min-w-0 self-start rounded-xl border p-4 sm:p-6 lg:sticky lg:top-0"
         >
           <h2 id={`${formId}-answer`} className="mb-3 text-sm font-medium">
             {localize('com_system_one_answer')}
@@ -339,6 +343,6 @@ export default function SystemOneView() {
           {renderResult()}
         </section>
       </div>
-    </div>
+    </Workspace>
   );
 }

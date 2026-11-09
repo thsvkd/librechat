@@ -1,10 +1,10 @@
-import { format } from 'date-fns';
 import { TooltipAnchor } from '@librechat/client';
 import { User, Calendar, EarthIcon, BarChart3, Cloud } from 'lucide-react';
 import type { TPromptGroup } from 'librechat-data-provider';
 import { useLocalize, useAuthContext } from '~/hooks';
 import CategoryIcon from '../utils/CategoryIcon';
 import { isExternalPromptGroup } from '~/utils';
+import { formatDate } from '~/utils/files';
 
 interface PromptDetailHeaderProps {
   group: TPromptGroup;
@@ -13,7 +13,7 @@ interface PromptDetailHeaderProps {
 const PromptDetailHeader = ({ group }: PromptDetailHeaderProps) => {
   const localize = useLocalize();
   const { user } = useAuthContext();
-  const formattedDate = group.createdAt ? format(new Date(group.createdAt), 'MMM d, yyyy') : null;
+  const formattedDate = group.createdAt ? formatDate(group.createdAt) : null;
   const isSharedPrompt = group.author !== user?.id && Boolean(group.authorName);
 
   const isGlobalGroup = group.isPublic === true;

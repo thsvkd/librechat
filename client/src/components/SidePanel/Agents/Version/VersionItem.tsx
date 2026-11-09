@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatDistanceToNow } from 'date-fns';
+import { useTranslation } from 'react-i18next';
 import { Check, RotateCcw, Circle } from 'lucide-react';
 import {
   Label,
@@ -12,7 +12,7 @@ import {
 import type { VersionRecord } from './types';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
 import { useLocalize, useClockFormat } from '~/hooks';
-import { cn } from '~/utils';
+import { cn, getMessageTimestamp } from '~/utils';
 
 type VersionItemProps = {
   version: VersionRecord;
@@ -48,6 +48,7 @@ export default function VersionItem({
   const localize = useLocalize();
   const direction = useDirection();
   const hour12 = useClockFormat();
+  const { i18n } = useTranslation();
   const [open, setOpen] = useState(false);
 
   const versionNumber = versionsLength - index;
@@ -62,8 +63,9 @@ export default function VersionItem({
       ? 'com_ui_agent_version_unknown_date'
       : 'com_ui_agent_version_no_date',
   );
-  const relativeLabel = date ? formatDistanceToNow(date, { addSuffix: true }) : fallbackDateLabel;
-  const absoluteLabel = date ? date.toLocaleString(undefined, { hour12 }) : relativeLabel;
+  const timestamp = getMessageTimestamp(date?.toISOString(), i18n.language, hour12);
+  const relativeLabel = timestamp?.relative ?? fallbackDateLabel;
+  const absoluteLabel = timestamp?.absolute ?? relativeLabel;
 
   const toolsCount = countItems(version.tools);
   const capabilitiesCount = countItems(version.capabilities);

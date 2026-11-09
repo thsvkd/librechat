@@ -180,7 +180,7 @@ function readStoredLanguage() {
 
   try {
     const parsed = JSON.parse(raw);
-    return typeof parsed === 'string' ? parsed : raw;
+    return typeof parsed === 'string' && parsed ? parsed : 'auto';
   } catch {
     return raw;
   }
@@ -211,14 +211,25 @@ export function normalizeLocale(locale?: string | null): SupportedLocale {
     return alias;
   }
 
-  const base = normalized.split('-')[0];
-  return localeByLowercase[base] ?? localeAliases[base] ?? 'en';
+  const parts = normalized.split('-');
+  while (parts.length > 1) {
+    parts.pop();
+    const parent = parts.join('-');
+    const match = localeByLowercase[parent] ?? localeAliases[parent];
+    if (match) {
+      return match;
+    }
+  }
+  return localeByLowercase[parts[0]] ?? localeAliases[parts[0]] ?? 'en';
+}
+
+/** Keep the user's choice, including automatic detection, separate from its resolved locale. */
+export function getLanguagePreference(): string {
+  return readStoredLanguage() || readCookie('lang') || 'auto';
 }
 
 export function detectInitialLanguage() {
-  const cookieLang = readCookie('lang');
-  const storedLang = readStoredLanguage();
-  return normalizeLocale(cookieLang || storedLang || getNavigatorLanguage());
+  return normalizeLocale(getLanguagePreference());
 }
 
 export async function ensureLocale(locale?: string | null): Promise<SupportedLocale> {

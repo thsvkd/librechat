@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/extend-expect';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { VersionRecord } from '../types';
+import { changeLanguageSafely } from '~/locales/i18n';
 import VersionItem from '../VersionItem';
 
 jest.mock('~/hooks', () => ({
@@ -113,5 +114,15 @@ describe('VersionItem', () => {
   test('marks the most recent inactive version as latest', () => {
     render(<VersionItem {...defaultProps} index={0} isActive={false} />);
     expect(screen.getByText('Latest')).toBeInTheDocument();
+  });
+
+  test('formats relative version dates in the selected language', async () => {
+    await changeLanguageSafely('ko');
+    jest.spyOn(Date, 'now').mockReturnValue(new Date('2023-01-04T00:00:00Z').getTime());
+    render(<VersionItem {...defaultProps} />);
+
+    expect(screen.getByText('3일 전')).toBeInTheDocument();
+
+    await changeLanguageSafely('en');
   });
 });

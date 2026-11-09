@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import Cookies from 'js-cookie';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
 import i18n, { changeLanguageSafely, normalizeLocale } from '~/locales/i18n';
 import store from '~/store';
@@ -8,26 +9,32 @@ export default function LanguageSync() {
   const setLanguageLoading = useSetRecoilState(store.languageLoading);
 
   useEffect(() => {
-    if (i18n.language === normalizeLocale(lang)) {
-      setLanguageLoading(false);
-      return;
-    }
-
     let isCurrentRequest = true;
-    setLanguageLoading(true);
+    let requestId = 0;
+    Cookies.set('lang', lang, { expires: 365 });
 
-    changeLanguageSafely(lang)
-      .catch((error) => {
-        console.error('[i18n] Failed to change language', error);
-      })
-      .finally(() => {
-        if (isCurrentRequest) {
-          setLanguageLoading(false);
-        }
-      });
+    const synchronize = () => {
+      const currentRequest = ++requestId;
+      setLanguageLoading(i18n.language !== normalizeLocale(lang));
+      void changeLanguageSafely(lang)
+        .catch((error) => {
+          console.error('[i18n] Failed to change language', error);
+        })
+        .finally(() => {
+          if (isCurrentRequest && currentRequest === requestId) {
+            setLanguageLoading(false);
+          }
+        });
+    };
+
+    synchronize();
+    if (lang === 'auto') {
+      window.addEventListener('languagechange', synchronize);
+    }
 
     return () => {
       isCurrentRequest = false;
+      window.removeEventListener('languagechange', synchronize);
     };
   }, [lang, setLanguageLoading]);
 

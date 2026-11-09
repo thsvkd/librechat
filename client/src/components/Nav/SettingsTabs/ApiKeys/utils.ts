@@ -1,6 +1,7 @@
-import { formatDistanceToNow } from 'date-fns';
-
 import type { TranslationKeys } from '~/hooks';
+import { formatDate as formatDisplayDate } from '~/utils/files';
+import { getMessageTimestamp } from '~/utils/messages';
+import i18n from '~/locales/i18n';
 
 export const EXPIRY_NEVER = 'never';
 export const DEFAULT_EXPIRY = '30';
@@ -28,23 +29,11 @@ export function computeExpiresAt(option: string): string | null {
 }
 
 export function formatDate(dateStr: string): string {
-  const date = new Date(dateStr);
-  if (isNaN(date.getTime())) {
-    return '';
-  }
-  return date.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  return formatDisplayDate(dateStr);
 }
 
 export function formatRelativeTime(dateStr: string): string {
-  const date = new Date(dateStr);
-  if (isNaN(date.getTime())) {
-    return '';
-  }
-  return formatDistanceToNow(date, { addSuffix: true });
+  return getMessageTimestamp(dateStr, i18n.language)?.relative ?? '';
 }
 
 export type ExpiryStatus = { state: 'expired' } | { state: 'expiring'; days: number } | null;

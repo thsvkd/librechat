@@ -9,9 +9,7 @@ jest.mock('~/hooks', () => ({
       com_a11y_chats_date_section: `Chats from ${params?.date ?? ''}`,
       com_a11y_chats_alpha_section: `Chats with titles starting with ${params?.letter ?? ''}`,
       com_a11y_chats_running_section: `${params?.count} running chats`,
-      com_a11y_chats_finished_section: `${params?.count} finished chats with unread replies`,
       com_ui_running_chats: 'Running',
-      com_ui_finished_chats: 'Finished',
       com_ui_date_today: 'Today',
       com_ui_date_yesterday: 'Yesterday',
       com_ui_date_previous_7_days: 'Previous 7 days',
@@ -31,13 +29,6 @@ describe('DateLabel', () => {
     expect(screen.getByRole('heading', { level: 2, name: '4 running chats' })).toHaveTextContent(
       'Running · 4',
     );
-  });
-
-  it('announces the finished group with its count', () => {
-    render(<DateLabel groupName="com_ui_finished_chats" count={2} />);
-    expect(
-      screen.getByRole('heading', { level: 2, name: '2 finished chats with unread replies' }),
-    ).toHaveTextContent('Finished · 2');
   });
 
   it('leaves the count off date groups', () => {

@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { fieldControl } from '@librechat/client';
 import type { TVoiceDevice } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 
@@ -28,7 +29,7 @@ export default function DeviceSelect({
         }
       }}
       disabled={disabled}
-      className="border-border-light bg-surface-primary text-text-primary focus-visible:ring-text-primary rounded-lg border py-2 ps-3 pe-8 focus-visible:ring-2 focus-visible:outline-none"
+      className={fieldControl}
     >
       {devices.includes('cpu') && <option value="cpu">{localize('com_media_cpu')}</option>}
       {devices.includes('gpu') && <option value="gpu">{localize('com_media_gpu')}</option>}

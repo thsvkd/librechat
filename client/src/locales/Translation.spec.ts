@@ -3,12 +3,15 @@ import {
   __resetLocaleForTests,
   __setLocaleLoaderForTests,
   changeLanguageSafely,
+  detectInitialLanguage,
+  getLanguagePreference,
   ensureLocale,
   initializeI18n,
   normalizeLocale,
 } from './i18n';
 import English from './en/translation.json';
 import Spanish from './es/translation.json';
+import Korean from './ko/translation.json';
 import French from './fr/translation.json';
 import { TranslationKeys } from '~/hooks';
 import i18n from './i18n';
@@ -81,7 +84,38 @@ describe('i18next translation tests', () => {
     expect(normalizeLocale('zh-Hant')).toBe('zh-Hant');
     expect(normalizeLocale('pt-BR')).toBe('pt-BR');
     expect(normalizeLocale('pt-PT')).toBe('pt-PT');
+    expect(normalizeLocale('zh-Hant-TW')).toBe('zh-Hant');
+    expect(normalizeLocale('zh-Hans-CN')).toBe('zh-Hans');
   });
+
+  it('restores the persisted selection before an older language cookie', () => {
+    const previous = localStorage.getItem('lang');
+    document.cookie = 'lang=fr; path=/';
+    localStorage.setItem('lang', JSON.stringify('ko'));
+
+    expect(detectInitialLanguage()).toBe('ko');
+
+    if (previous === null) {
+      localStorage.removeItem('lang');
+    } else {
+      localStorage.setItem('lang', previous);
+    }
+    document.cookie = 'lang=; max-age=0; path=/';
+  });
+
+  it.each([{}, [], 42, null])(
+    'treats non-string stored language %p as automatic detection at startup',
+    (value) => {
+      jest.spyOn(navigator, 'language', 'get').mockReturnValue('ko-KR');
+      localStorage.setItem('lang', JSON.stringify(value));
+      try {
+        expect(getLanguagePreference()).toBe('auto');
+        expect(detectInitialLanguage()).toBe('ko');
+      } finally {
+        localStorage.removeItem('lang');
+      }
+    },
+  );
 
   it('should reuse an in-flight locale load', async () => {
     __resetLocaleForTests('sv');
@@ -228,4 +262,17 @@ describe('English plural key families', () => {
     expect(i18n.t('com_ui_tools_count', { count: 2 })).toBe('2 Tools');
     await changeLanguageSafely('en');
   });
+});
+
+// A translated error must retain the dynamic values its English contract supplies.
+it('preserves interpolation values in Korean translations', () => {
+  const source: Record<string, string> = English;
+  const placeholders = (value: string) => (value.match(/\{\{.*?\}\}|\{\d+\}/g) ?? []).sort();
+  const mismatches = Object.entries(Korean).flatMap(([key, value]) =>
+    source[key] != null &&
+    JSON.stringify(placeholders(value)) !== JSON.stringify(placeholders(source[key]))
+      ? [key]
+      : [],
+  );
+  expect(mismatches).toEqual([]);
 });

@@ -1,10 +1,10 @@
 import React from 'react';
-import { formatDistanceToNow } from 'date-fns';
+import { useTranslation } from 'react-i18next';
 import { TooltipAnchor } from '@librechat/client';
 import { Zap, Circle, CheckCircle2 } from 'lucide-react';
 import type { TPrompt, TPromptGroup } from 'librechat-data-provider';
 import { useLocalize, useClockFormat } from '~/hooks';
-import { cn } from '~/utils';
+import { cn, getMessageTimestamp } from '~/utils';
 
 const VersionBadge = ({
   type,
@@ -76,6 +76,8 @@ const VersionCard = ({
 }) => {
   const localize = useLocalize();
   const hour12 = useClockFormat();
+  const { i18n } = useTranslation();
+  const timestamp = getMessageTimestamp(prompt.createdAt, i18n.language, hour12);
   const versionNumber = totalVersions - index;
 
   return (
@@ -143,9 +145,9 @@ const VersionCard = ({
         <time
           className="text-text-secondary mt-1 text-xs"
           dateTime={prompt.createdAt}
-          title={new Date(prompt.createdAt).toLocaleString(undefined, { hour12 })}
+          title={timestamp?.absolute}
         >
-          {formatDistanceToNow(new Date(prompt.createdAt), { addSuffix: true })}
+          {timestamp?.relative}
         </time>
       </button>
     </li>

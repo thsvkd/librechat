@@ -36,7 +36,6 @@ import {
   isStatusGroup,
   unlistedRunningIds,
   RUNNING_CHATS_GROUP,
-  FINISHED_CHATS_GROUP,
   groupConversationsByStatus,
 } from './running';
 import { useLocalize, TranslationKeys, useElementSize, useOuterScrollWindow } from '~/hooks';
@@ -184,7 +183,6 @@ type DateLabelProps = {
 
 const statusSectionLabels: Record<string, TranslationKeys> = {
   [RUNNING_CHATS_GROUP]: 'com_a11y_chats_running_section',
-  [FINISHED_CHATS_GROUP]: 'com_a11y_chats_finished_section',
 };
 
 const DateLabel: FC<DateLabelProps> = memo(

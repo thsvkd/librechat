@@ -37,6 +37,7 @@ import { useGetSharedStartupConfig } from '~/data-provider';
 import { ShareArtifactsContainer } from './ShareArtifacts';
 import AnalyticsConsent from '../System/AnalyticsConsent';
 import { hasAnalyticsGtmId } from '~/store/analytics';
+import { normalizeLocale } from '~/locales/i18n';
 import AppChatSurface from '../Chat/Surface';
 import { ShareContext } from '~/Providers';
 import MessagesView from './MessagesView';
@@ -147,11 +148,7 @@ function SharedView() {
 
   useDocumentTitle(docTitle);
 
-  const locale =
-    langcode ||
-    (typeof navigator !== 'undefined'
-      ? navigator.language || navigator.languages?.[0] || 'en-US'
-      : 'en-US');
+  const locale = normalizeLocale(langcode);
 
   const formattedDate =
     data?.createdAt != null
@@ -171,16 +168,8 @@ function SharedView() {
 
   const handleLangChange = useCallback(
     (value: string) => {
-      let userLang = value;
-      if (value === 'auto') {
-        userLang =
-          (typeof navigator !== 'undefined'
-            ? navigator.language || navigator.languages?.[0]
-            : null) ?? 'en-US';
-      }
-
-      setLangcode(userLang);
-      Cookies.set('lang', userLang, { expires: 365 });
+      setLangcode(value);
+      Cookies.set('lang', value, { expires: 365 });
     },
     [setLangcode],
   );

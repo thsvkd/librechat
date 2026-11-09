@@ -4,12 +4,9 @@ import { EModelEndpoint, QueryKeys } from 'librechat-data-provider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { InfiniteData } from '@tanstack/react-query';
 import type { ConversationCursorData } from '~/utils/convos';
-import {
-  groupConversationsByStatus,
-  FINISHED_CHATS_GROUP,
-} from '~/components/Conversations/running';
 import { useMarkConversationSeenMutation, useMarkConversationUnreadMutation } from '../mutations';
 import { applyServerReplyStamp, isConversationUnseen, updateConvoInAllQueries } from '~/utils';
+import { groupConversationsByStatus } from '~/components/Conversations/running';
 
 const mockMarkUnread = jest.fn();
 const mockMarkSeen = jest.fn();
@@ -77,7 +74,7 @@ describe('useMarkConversationUnreadMutation', () => {
     mockMarkSeen.mockReset();
   });
 
-  it('keeps a manually unread real reply out of Finished, then lifts a newer reply', async () => {
+  it('keeps manual unread markers and new unseen replies in their date group', async () => {
     mockMarkUnread.mockResolvedValue({
       modified: true,
       lastResponseAt: RESPONDED_AT,
@@ -99,9 +96,9 @@ describe('useMarkConversationUnreadMutation', () => {
       });
     });
     expect(cached()?.isMarkedUnread).toBe(false);
-    expect(groupConversationsByStatus([['Today', [cached()!]]], new Set(), options)[0][0]).toBe(
-      FINISHED_CHATS_GROUP,
-    );
+    expect(isConversationUnseen(cached())).toBe(true);
+    const updatedDates = [['Today', [cached()!]]] as typeof dates;
+    expect(groupConversationsByStatus(updatedDates, new Set(), options)).toBe(updatedDates);
   });
 
   it("keeps an older backend's successful unread response in the date group", async () => {
