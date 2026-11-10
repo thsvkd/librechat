@@ -1,5 +1,5 @@
 import { atom } from 'recoil';
-import { getLanguagePreference } from '~/locales/i18n';
+import { getLanguagePreference } from '~/locales/preference';
 import { atomWithLocalStorage } from './utils';
 
 const lang = atomWithLocalStorage('lang', getLanguagePreference(), (value) =>

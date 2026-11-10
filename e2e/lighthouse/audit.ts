@@ -1,6 +1,7 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { expect } from '@playwright/test';
+import { expect, chromium } from '@playwright/test';
 import type Result from 'lighthouse/types/lhr/lhr';
 import type { Cookie } from '@playwright/test';
 
@@ -55,37 +56,63 @@ export async function auditPage({
   runs?: number;
   budgets?: MedianBudgets;
 }): Promise<Result[]> {
-  const cookie = cookies.map(({ name, value }) => `${name}=${value}`).join('; ');
   const directory = path.resolve(REPORTS_DIRECTORY);
   fs.rmSync(directory, { recursive: true, force: true });
   fs.mkdirSync(directory, { recursive: true });
 
   const cli = require.resolve('lighthouse/cli/index.js');
-  const chromeFlags = `--headless=new ${process.env.LIGHTHOUSE_CHROME_FLAGS ?? ''}`.trim();
-  const flags = [
-    url,
-    '--quiet',
-    '--preset=desktop',
-    '--throttling-method=provided',
-    '--only-categories=performance',
-    `--chrome-flags=${chromeFlags}`,
-    `--extra-headers=${JSON.stringify({ Cookie: cookie })}`,
-    '--output=json',
-    '--output=html',
-  ];
-
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'librechat-lighthouse-'));
+  const secrets = new Set(cookies.map(({ value }) => value).filter((value) => value.length >= 16));
   try {
-    for (let run = 1; run <= runs; run++) {
-      const output = path.join(directory, `lhr-${run}`);
-      await runLighthouse({ cli, flags, output, run, runs });
+    const context = await chromium.launchPersistentContext(profile, {
+      headless: true,
+      locale: 'en-US',
+      executablePath: process.env.CHROME_PATH || undefined,
+      channel: process.env.E2E_CHROMIUM_CHANNEL || undefined,
+      args: [
+        '--remote-debugging-port=0',
+        ...(process.env.LIGHTHOUSE_CHROME_FLAGS?.split(/\s+/).filter(Boolean) ?? []),
+      ],
+    });
+    try {
+      // A real cookie jar survives application cookie writes and refresh-token rotation.
+      await context.addCookies(cookies);
+      const port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0];
+      const flags = [
+        url,
+        '--quiet',
+        '--preset=desktop',
+        '--throttling-method=provided',
+        '--only-categories=performance',
+        `--port=${port}`,
+        '--output=json',
+        '--output=html',
+      ];
+
+      for (let run = 1; run <= runs; run++) {
+        const output = path.join(directory, `lhr-${run}`);
+        await runLighthouse({ cli, flags, output, run, runs });
+      }
+    } finally {
+      try {
+        for (const { value } of await context.cookies()) {
+          if (value.length >= 16) secrets.add(value);
+        }
+      } finally {
+        await context.close();
+      }
     }
   } finally {
-    // Lighthouse embeds extraHeaders in reports; keep disposable session cookies out of artifacts.
+    fs.rmSync(profile, { recursive: true, force: true });
+    // Keep disposable session cookies out of report artifacts, including rotated values.
     for (const file of fs.existsSync(directory) ? fs.readdirSync(directory) : []) {
       if (!/\.report\.(json|html)$/.test(file)) continue;
       const filename = path.join(directory, file);
-      const content = fs.readFileSync(filename, 'utf8');
-      fs.writeFileSync(filename, cookie ? content.replaceAll(cookie, '[redacted]') : content);
+      let content = fs.readFileSync(filename, 'utf8');
+      for (const secret of secrets) {
+        content = content.replaceAll(secret, '[redacted]');
+      }
+      fs.writeFileSync(filename, content);
     }
   }
 

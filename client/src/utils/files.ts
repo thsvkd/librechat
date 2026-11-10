@@ -1,3 +1,4 @@
+import i18n from 'i18next';
 import {
   TextPaths,
   FilePaths,
@@ -33,7 +34,6 @@ import type {
 } from 'librechat-data-provider';
 import type { QueryClient } from '@tanstack/react-query';
 import type { ExtendedFile } from '~/common';
-import i18n from '~/locales/i18n';
 
 export const partialTypes = ['text/x-'];
 

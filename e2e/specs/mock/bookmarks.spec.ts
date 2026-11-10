@@ -143,9 +143,20 @@ test.describe('bookmark counts', () => {
     await startBookmarkableChat(page);
     await createBookmarkForActiveChat(page, tag);
     expect(await getTagCount(page, tag)).toBe(1);
+    const conversationId = new URL(page.url()).pathname.split('/c/')[1];
+    // Keep the deletion target below the decoy using recency, independently of unread status.
+    await withMongo((db) =>
+      db
+        .collection('conversations')
+        .updateOne(
+          { conversationId },
+          { $set: { updatedAt: new Date(Date.now() - 2 * 86_400_000) } },
+        ),
+    );
+    await page.reload();
     await expect(page.getByTestId('convo-item').first()).not.toHaveAttribute(
       'data-conversation-id',
-      new URL(page.url()).pathname.split('/c/')[1],
+      conversationId,
     );
 
     await deleteConversation(page, conversationRow(page));

@@ -16,6 +16,7 @@ const runBoot = () => new Function(bootScript)();
 
 const clearCookie = () => {
   document.cookie = 'lang=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+  document.cookie = 'other=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 };
 
 describe('index.html direction boot', () => {
@@ -33,16 +34,38 @@ describe('index.html direction boot', () => {
     expect(document.documentElement.dir).toBe('rtl');
   });
 
+  it('reads the language cookie after another cookie', () => {
+    document.cookie = 'other=value';
+    document.cookie = 'lang=ar-EG';
+    runBoot();
+    expect(document.documentElement.dir).toBe('rtl');
+  });
+
   it.each([JSON.stringify('he'), 'fa'])('reads a stored language %s', (stored) => {
     localStorage.setItem('lang', stored);
     runBoot();
     expect(document.documentElement.dir).toBe('rtl');
   });
 
-  it('leaves a left-to-right language alone', () => {
+  it('keeps the saved language ahead of a stale cookie', () => {
     document.cookie = 'lang=en-US';
     localStorage.setItem('lang', JSON.stringify('ar'));
     runBoot();
+    expect(document.documentElement.dir).toBe('rtl');
+  });
+
+  it('keeps a saved left-to-right language ahead of a stale cookie', () => {
+    document.cookie = 'lang=ar';
+    localStorage.setItem('lang', JSON.stringify('en'));
+    runBoot();
     expect(document.documentElement.dir).toBe('');
+  });
+
+  it.each(['"auto"', 'null', '{}', '""'])('resolves %s through the browser language', (stored) => {
+    jest.spyOn(navigator, 'language', 'get').mockReturnValue('fa-IR');
+    document.cookie = 'lang=en-US';
+    localStorage.setItem('lang', stored);
+    runBoot();
+    expect(document.documentElement.dir).toBe('rtl');
   });
 });

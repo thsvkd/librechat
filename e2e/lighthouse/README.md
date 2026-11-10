@@ -45,11 +45,11 @@ login page, spinner, or empty shell cannot pass.
    request suggests server work or serial database reads.
 3. Inspect the relevant path before changing the budget:
 
-| Request / symptom                           | Code to inspect                                                                           | Performance change this protects                                                                                                                                                            |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Config waits for repeated user lookups      | `packages/api/src/app/service.ts`, `api/server/middleware/config/app.js`                  | [#14101](https://github.com/LibreChat-AI/LibreChat/pull/14101)                                                                                                                               |
-| Message authorization and read run serially | `api/server/routes/messages.js`, `packages/api/src/middleware/messageValidation.ts`       | [#14101](https://github.com/LibreChat-AI/LibreChat/pull/14101)                                                                                                                               |
-| Messages wait for the file map              | `client/src/data-provider/Messages/queries.ts`, `client/src/components/Chat/ChatView.tsx` | [#14188](https://github.com/LibreChat-AI/LibreChat/pull/14188)                                                                                                                               |
+| Request / symptom                           | Code to inspect                                                                           | Performance change this protects                                                                                                                                                               |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Config waits for repeated user lookups      | `packages/api/src/app/service.ts`, `api/server/middleware/config/app.js`                  | [#14101](https://github.com/LibreChat-AI/LibreChat/pull/14101)                                                                                                                                 |
+| Message authorization and read run serially | `api/server/routes/messages.js`, `packages/api/src/middleware/messageValidation.ts`       | [#14101](https://github.com/LibreChat-AI/LibreChat/pull/14101)                                                                                                                                 |
+| Messages wait for the file map              | `client/src/data-provider/Messages/queries.ts`, `client/src/components/Chat/ChatView.tsx` | [#14188](https://github.com/LibreChat-AI/LibreChat/pull/14188)                                                                                                                                 |
 | Startup repeats auth user reads             | `api/server/controllers/AuthController.js`, `packages/api/src/auth/userDocCache.ts`       | [#14187](https://github.com/LibreChat-AI/LibreChat/pull/14187), [#14343](https://github.com/LibreChat-AI/LibreChat/pull/14343), [#14747](https://github.com/LibreChat-AI/LibreChat/pull/14747) |
 
 Reuse already-loaded user/config data. Start independent reads together, but keep
@@ -59,8 +59,10 @@ before returning data. Do not raise a threshold to hide added round trips.
 ## Adding another scenario
 
 `auditPage({ url, cookies, runs, budgets })` in `audit.ts` invokes the Lighthouse CLI
-once per run, redacts authentication headers, prints API timings and asserts the median
-budgets. It returns the reports so each scenario can assert its expected final URL and
+once per run against a disposable Chrome profile with cookies in its browser jar, redacts
+authentication values, prints API timings and asserts the median
+budgets. The same browser retains normal cookie writes and refresh-token rotation across runs;
+Lighthouse still clears caches and other storage for each cold navigation. It returns the reports so each scenario can assert its expected final URL and
 LCP content; read the LCP element through the exported `lcpElement(report)` helper rather
 than an audit id, because Lighthouse renames those between majors. `load.spec.ts` owns
 local login state, conversation seeding and transcript assertions; the runner does not
