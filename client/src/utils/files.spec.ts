@@ -1,5 +1,27 @@
 import type { ExtendedFile } from '~/common';
-import { hasIncompleteFiles, normalizeExportFilename } from './files';
+import { formatDate, hasIncompleteFiles, normalizeExportFilename } from './files';
+import { changeLanguageSafely } from '~/locales/i18n';
+
+describe('formatDate', () => {
+  afterEach(async () => {
+    await changeLanguageSafely('en');
+  });
+
+  it('uses the selected language for full and compact dates', async () => {
+    await changeLanguageSafely('ko');
+    expect(formatDate('2026-06-01T12:00:00')).toBe('2026년 6월 1일');
+    expect(formatDate(new Date('2026-06-01T12:00:00'))).toBe('2026년 6월 1일');
+    expect(formatDate('2026-06-01T12:00:00', true)).toBe('26. 6. 1.');
+
+    await changeLanguageSafely('en');
+    expect(formatDate('2026-06-01T12:00:00')).toBe('Jun 1, 2026');
+  });
+
+  it('omits missing or invalid dates', () => {
+    expect(formatDate('')).toBe('');
+    expect(formatDate('not-a-date')).toBe('');
+  });
+});
 
 describe('hasIncompleteFiles', () => {
   const createFile = (file_id: string, progress: number): ExtendedFile => ({

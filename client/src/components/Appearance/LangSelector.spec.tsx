@@ -73,4 +73,19 @@ describe('LangSelector', () => {
 
     expect(getByRole('status', { name: 'Loading...' })).toBeInTheDocument();
   });
+
+  it.each([
+    ['en', 'English'],
+    ['en-GB', 'English'],
+    ['ko', '한국어'],
+    ['zh-TW', '繁體中文'],
+  ])('displays the selected language for a stored %s locale', (langcode, label) => {
+    const { getByRole } = render(
+      <RecoilRoot>
+        <LangSelector langcode={langcode} onChange={mockOnChange} />
+      </RecoilRoot>,
+    );
+
+    expect(getByRole('combobox')).toHaveTextContent(label);
+  });
 });

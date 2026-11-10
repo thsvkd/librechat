@@ -1,3 +1,4 @@
+import i18n from 'i18next';
 import {
   TextPaths,
   FilePaths,
@@ -150,45 +151,23 @@ export const getFileType = (
 };
 
 /**
- * Format a date string to a human readable format
- * @example
- * formatDate('2020-01-01T00:00:00.000Z') // '1 Jan 2020'
+ * Format a date using the selected interface language and the viewer's timezone.
  */
-export function formatDate(dateString: string, isSmallScreen = false) {
+export function formatDate(dateString: string | Date, isSmallScreen = false) {
   if (!dateString) {
     return '';
   }
 
-  const date = new Date(dateString);
-
-  if (isSmallScreen) {
-    return date.toLocaleDateString('en-US', {
-      month: 'numeric',
-      day: 'numeric',
-      year: '2-digit',
-    });
+  const date = dateString instanceof Date ? dateString : new Date(dateString);
+  if (Number.isNaN(date.getTime())) {
+    return '';
   }
 
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-
-  const day = date.getDate();
-  const month = months[date.getMonth()];
-  const year = date.getFullYear();
-
-  return `${day} ${month} ${year}`;
+  return date.toLocaleDateString(i18n.language, {
+    month: isSmallScreen ? 'numeric' : 'short',
+    day: 'numeric',
+    year: isSmallScreen ? '2-digit' : 'numeric',
+  });
 }
 
 /**

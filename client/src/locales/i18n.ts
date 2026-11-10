@@ -1,7 +1,9 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-
+import { getLanguagePreference } from './preference';
 import translationEn from './en/translation.json';
+
+export { getLanguagePreference } from './preference';
 
 export const defaultNS = 'translation';
 
@@ -155,37 +157,6 @@ const loadingLocales: Partial<Record<SupportedLocale, Promise<SupportedLocale>>>
 let languageRequestId = 0;
 let latestRequestedLocale: SupportedLocale = 'en';
 
-function readCookie(name: string) {
-  if (typeof document === 'undefined') {
-    return undefined;
-  }
-
-  const prefix = `${name}=`;
-  return document.cookie
-    .split(';')
-    .map((cookie) => cookie.trim())
-    .find((cookie) => cookie.startsWith(prefix))
-    ?.slice(prefix.length);
-}
-
-function readStoredLanguage() {
-  if (typeof localStorage === 'undefined') {
-    return undefined;
-  }
-
-  const raw = localStorage.getItem('lang');
-  if (!raw) {
-    return undefined;
-  }
-
-  try {
-    const parsed = JSON.parse(raw);
-    return typeof parsed === 'string' ? parsed : raw;
-  } catch {
-    return raw;
-  }
-}
-
 function getNavigatorLanguage() {
   if (typeof navigator === 'undefined') {
     return 'en';
@@ -211,14 +182,20 @@ export function normalizeLocale(locale?: string | null): SupportedLocale {
     return alias;
   }
 
-  const base = normalized.split('-')[0];
-  return localeByLowercase[base] ?? localeAliases[base] ?? 'en';
+  const parts = normalized.split('-');
+  while (parts.length > 1) {
+    parts.pop();
+    const parent = parts.join('-');
+    const match = localeByLowercase[parent] ?? localeAliases[parent];
+    if (match) {
+      return match;
+    }
+  }
+  return localeByLowercase[parts[0]] ?? localeAliases[parts[0]] ?? 'en';
 }
 
 export function detectInitialLanguage() {
-  const cookieLang = readCookie('lang');
-  const storedLang = readStoredLanguage();
-  return normalizeLocale(cookieLang || storedLang || getNavigatorLanguage());
+  return normalizeLocale(getLanguagePreference());
 }
 
 export async function ensureLocale(locale?: string | null): Promise<SupportedLocale> {

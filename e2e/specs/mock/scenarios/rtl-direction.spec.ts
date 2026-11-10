@@ -93,14 +93,17 @@ test.describe('before the bundle', () => {
     await page.evaluate(() => localStorage.setItem('lang', 'he'));
     expect(await load()).toBe('rtl');
 
-    /* The cookie wins over storage, as it does in `detectInitialLanguage`. */
+    /* The saved preference wins over a stale cookie, as in `detectInitialLanguage`. */
     await page.evaluate(() => localStorage.setItem('lang', JSON.stringify('fa-IR')));
     const { origin } = new URL(page.url());
     await context.addCookies([{ name: 'lang', value: 'en-US', url: origin }]);
-    expect(await load()).toBe('');
+    expect(await load()).toBe('rtl');
 
     await context.addCookies([{ name: 'lang', value: 'ug', url: origin }]);
     await page.evaluate(() => localStorage.setItem('lang', JSON.stringify('en-US')));
+    expect(await load()).toBe('');
+
+    await page.evaluate(() => localStorage.removeItem('lang'));
     expect(await load()).toBe('rtl');
   });
 });

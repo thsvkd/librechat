@@ -93,7 +93,7 @@ export const registry: SettingEntry[] = [
     tab: GENERAL,
     section: 'appearance',
     labelKey: 'com_nav_language',
-    keywords: ['locale', 'translation'],
+    keywords: ['language', 'locale', 'translation', '한국어', '언어', 'English', '日本語', '中文'],
     Component: LangSetting,
   },
   {

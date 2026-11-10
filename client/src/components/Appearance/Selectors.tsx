@@ -1,5 +1,6 @@
 import { useRecoilValue } from 'recoil';
 import { Dropdown, Spinner } from '@librechat/client';
+import { normalizeLocale } from '~/locales/i18n';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 import store from '~/store';
@@ -111,6 +112,12 @@ export const LangSelector = ({
   ];
 
   const labelId = 'language-selector-label';
+  const selectedLanguage =
+    langcode === 'auto'
+      ? 'auto'
+      : languageOptions.find(
+          ({ value }) => value !== 'auto' && normalizeLocale(value) === normalizeLocale(langcode),
+        )?.value;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -127,7 +134,7 @@ export const LangSelector = ({
           </span>
         )}
         <Dropdown
-          value={langcode}
+          value={selectedLanguage ?? 'en-US'}
           onChange={onChange}
           sizeClasses={cn('z-50 w-[min(13.75rem,90vw)]', popoverClassName)}
           options={languageOptions}

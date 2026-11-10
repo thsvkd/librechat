@@ -1,16 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
 import { Navigate } from 'react-router-dom';
-import { Button, Input, Spinner, Textarea } from '@librechat/client';
+import { Button, Spinner, Textarea, fieldControl } from '@librechat/client';
 import type { TVoiceErrorCode } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { formAtom, speechAtom, transcriptionAtom, useVoiceStore } from './session';
 import { useVoiceTranscription, useVoiceSpeech } from '~/data-provider/Voice';
-import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
-import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import DeviceSelect from '~/components/Media/DeviceSelect';
 import { useDocumentTitle, useLocalize } from '~/hooks';
 import { useGetStartupConfig } from '~/data-provider';
+import Workspace from '~/components/Media/Workspace';
+import Upload from '~/components/Media/Upload';
 import { useOperation } from './operation';
 
 const ERROR_KEYS: Record<TVoiceErrorCode, TranslationKeys> = {
@@ -34,13 +34,10 @@ function useObjectURL(blob?: Blob) {
   }, [blob]);
   return url;
 }
-const selectClass =
-  'rounded-lg border border-border-light bg-surface-primary ps-3 pe-8 py-2 text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary';
 
 export default function VoiceView() {
   const localize = useLocalize();
   const id = useId();
-  const isSmallScreen = useDrawerViewport();
   const { data: startup, isLoading } = useGetStartupConfig();
   const transcription = useVoiceTranscription();
   const speech = useVoiceSpeech();
@@ -106,254 +103,261 @@ export default function VoiceView() {
     </>
   );
   return (
-    <div className="bg-surface-primary-alt text-text-primary flex h-full w-full flex-col">
-      <header className="border-border-light flex items-center gap-3 border-b px-4 py-3">
-        {isSmallScreen && <OpenSidebar />}
-        <h1 className="text-lg font-semibold">{localize('com_voice_title')}</h1>
-      </header>
-      <main className="flex-1 overflow-y-auto p-4 sm:p-6">
-        <div className="mx-auto max-w-5xl space-y-5">
-          <p className="text-text-secondary text-sm">{localize('com_voice_description')}</p>
-          <p className="text-text-secondary text-sm">
-            {localize('com_voice_timeout_help', {
-              seconds: Math.round((startup.voice.timeoutMs ?? 90000) / 1000),
-            })}
-          </p>
-          <div className="grid gap-6 lg:grid-cols-2">
-            <section
-              aria-labelledby={`${id}-stt-title`}
-              className="border-border-light bg-surface-primary space-y-4 rounded-xl border p-4"
-            >
-              <h2 id={`${id}-stt-title`} className="text-lg font-medium">
-                {localize('com_voice_transcription')}
-              </h2>
-              <fieldset disabled={stt.busy} className="space-y-4">
-                <div className="flex flex-wrap gap-4">
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor={`${id}-stt-device`}>
-                      {localize('com_voice_transcription_device')}
-                    </label>
-                    <DeviceSelect
-                      id={`${id}-stt-device`}
-                      value={sttDevice}
-                      onChange={(value) => {
-                        resetSTT();
-                        setForm((previous) => ({ ...previous, sttDevice: value }));
-                      }}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor={`${id}-stt-language`}>{localize('com_voice_language')}</label>
-                    <select
-                      id={`${id}-stt-language`}
-                      className={selectClass}
-                      value={sttLanguage}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        if (value === 'auto' || value === 'ko' || value === 'en') {
-                          resetSTT();
-                          setForm((previous) => ({ ...previous, sttLanguage: value }));
-                        }
-                      }}
-                    >
-                      <option value="auto">{localize('com_voice_auto')}</option>
-                      <option value="ko">{localize('com_voice_korean')}</option>
-                      <option value="en">{localize('com_voice_english')}</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <label htmlFor={`${id}-file`} className="block">
-                    {localize('com_voice_file')}
-                  </label>
-                  <Input
-                    id={`${id}-file`}
-                    ref={inputRef}
-                    type="file"
-                    accept="audio/*,video/mp4,video/webm"
-                    aria-describedby={`${id}-limit`}
-                    onChange={(event) => {
+    <Workspace title={localize('com_voice_title')} description={localize('com_voice_description')}>
+      <p className="text-text-secondary text-sm">
+        {localize('com_voice_timeout_help', {
+          seconds: Math.round((startup.voice.timeoutMs ?? 90000) / 1000),
+        })}
+      </p>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <section
+          aria-labelledby={`${id}-stt-title`}
+          className="border-border-light bg-surface-primary min-w-0 space-y-6 rounded-xl border p-4 sm:p-6"
+        >
+          <h2 id={`${id}-stt-title`} className="text-base font-medium">
+            {localize('com_voice_transcription')}
+          </h2>
+          <fieldset disabled={stt.busy} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="flex min-w-0 flex-col gap-2 text-sm font-medium">
+                <label htmlFor={`${id}-stt-device`}>
+                  {localize('com_voice_transcription_device')}
+                </label>
+                <DeviceSelect
+                  id={`${id}-stt-device`}
+                  value={sttDevice}
+                  onChange={(value) => {
+                    resetSTT();
+                    setForm((previous) => ({ ...previous, sttDevice: value }));
+                  }}
+                />
+              </div>
+              <div className="flex min-w-0 flex-col gap-2 text-sm font-medium">
+                <label htmlFor={`${id}-stt-language`}>{localize('com_voice_language')}</label>
+                <select
+                  id={`${id}-stt-language`}
+                  className={fieldControl}
+                  value={sttLanguage}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === 'auto' || value === 'ko' || value === 'en') {
                       resetSTT();
-                      const selected = event.target.files?.[0];
-                      if (selected && (selected.size > maxUploadBytes || selected.size === 0)) {
-                        setForm((previous) => ({ ...previous, file: undefined }));
-                        event.target.value = '';
-                        stt.setError('too_large');
-                        return;
-                      }
-                      setForm((previous) => ({ ...previous, file: selected }));
-                    }}
-                  />
-                  <p id={`${id}-limit`} className="text-text-secondary text-sm">
-                    {localize('com_voice_upload_limit', {
-                      mb: Math.round(maxUploadBytes / 1024 / 1024),
-                    })}
-                  </p>
-                  {file && (
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span className="text-text-secondary text-sm break-all">{file.name}</span>
-                      <Button variant="outline" onClick={removeFile}>
-                        {localize('com_voice_remove_file')}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </fieldset>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  disabled={!file || stt.busy}
-                  onClick={() => {
-                    if (file) {
-                      setCopyState(undefined);
-                      void stt.run((signal) =>
-                        transcription.mutateAsync({
-                          file,
-                          device: sttDevice,
-                          language: sttLanguage,
-                          signal,
-                        }),
-                      );
+                      setForm((previous) => ({ ...previous, sttLanguage: value }));
                     }
                   }}
                 >
-                  {localize('com_voice_transcribe')}
-                </Button>
-                {actions(stt)}
+                  <option value="auto">{localize('com_voice_auto')}</option>
+                  <option value="ko">{localize('com_voice_korean')}</option>
+                  <option value="en">{localize('com_voice_english')}</option>
+                </select>
               </div>
-              {stt.data && (
-                <div className="space-y-3">
-                  <label htmlFor={`${id}-transcript`}>{localize('com_voice_transcript')}</label>
-                  <Textarea id={`${id}-transcript`} value={stt.data.text} readOnly rows={8} />
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Button
-                      variant="outline"
-                      onClick={() => {
-                        if (!navigator.clipboard) {
-                          setCopyState('failed');
-                          return;
-                        }
-                        void navigator.clipboard
-                          .writeText(stt.data!.text)
-                          .then(() => setCopyState('copied'))
-                          .catch(() => setCopyState('failed'));
-                      }}
-                    >
-                      {localize('com_voice_copy')}
-                    </Button>
-                    {textURL && (
-                      <a className="underline" href={textURL} download="transcript.txt">
-                        {localize('com_voice_download_text')}
-                      </a>
-                    )}
-                  </div>
-                  {copyState && (
-                    <p role="status">
-                      {localize(
-                        copyState === 'copied' ? 'com_voice_copied' : 'com_voice_copy_failed',
-                      )}
-                    </p>
-                  )}
+            </div>
+            <div className="space-y-2">
+              <label htmlFor={`${id}-file`} className="block text-sm font-medium">
+                {localize('com_voice_file')}
+              </label>
+              <Upload
+                id={`${id}-file`}
+                inputRef={inputRef}
+                buttonLabel={localize('com_ui_select_file')}
+                accept="audio/*,video/mp4,video/webm"
+                aria-describedby={`${id}-limit`}
+                onChange={(event) => {
+                  resetSTT();
+                  const selected = event.target.files?.[0];
+                  if (selected && (selected.size > maxUploadBytes || selected.size === 0)) {
+                    setForm((previous) => ({ ...previous, file: undefined }));
+                    event.target.value = '';
+                    stt.setError('too_large');
+                    return;
+                  }
+                  setForm((previous) => ({ ...previous, file: selected }));
+                }}
+              />
+              <p id={`${id}-limit`} className="text-text-secondary text-sm">
+                {localize('com_voice_upload_limit', {
+                  mb: Math.round(maxUploadBytes / 1024 / 1024),
+                })}
+              </p>
+              {file && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-text-secondary text-sm break-all">{file.name}</span>
+                  <Button variant="outline" onClick={removeFile}>
+                    {localize('com_voice_remove_file')}
+                  </Button>
                 </div>
               )}
-            </section>
-            <section
-              aria-labelledby={`${id}-tts-title`}
-              className="border-border-light bg-surface-primary space-y-4 rounded-xl border p-4"
+            </div>
+          </fieldset>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="submit"
+              disabled={!file || stt.busy}
+              onClick={() => {
+                if (file) {
+                  setCopyState(undefined);
+                  void stt.run((signal) =>
+                    transcription.mutateAsync({
+                      file,
+                      device: sttDevice,
+                      language: sttLanguage,
+                      signal,
+                    }),
+                  );
+                }
+              }}
             >
-              <h2 id={`${id}-tts-title`} className="text-lg font-medium">
-                {localize('com_voice_speech')}
-              </h2>
-              <fieldset disabled={tts.busy} className="space-y-4">
-                <div className="flex flex-wrap gap-4">
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor={`${id}-tts-device`}>
-                      {localize('com_voice_speech_device')}
-                    </label>
-                    <DeviceSelect
-                      id={`${id}-tts-device`}
-                      value={ttsDevice}
-                      onChange={(value) => {
-                        resetTTS();
-                        setForm((previous) => ({ ...previous, ttsDevice: value }));
-                      }}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor={`${id}-tts-language`}>{localize('com_voice_language')}</label>
-                    <select
-                      id={`${id}-tts-language`}
-                      className={selectClass}
-                      value={ttsLanguage}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        if (value === 'ko' || value === 'en') {
-                          resetTTS();
-                          setForm((previous) => ({ ...previous, ttsLanguage: value }));
-                        }
-                      }}
-                    >
-                      <option value="ko">{localize('com_voice_korean')}</option>
-                      <option value="en">{localize('com_voice_english')}</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <label htmlFor={`${id}-input`}>{localize('com_voice_input')}</label>
-                  <Textarea
-                    id={`${id}-input`}
-                    rows={8}
-                    maxLength={maxInputChars}
-                    value={input}
-                    onChange={(event) => {
-                      resetTTS();
-                      const input = event.target.value;
-                      setForm((previous) => ({ ...previous, input }));
-                    }}
-                    aria-describedby={`${id}-chars`}
-                  />
-                  <p id={`${id}-chars`} className="text-text-secondary text-sm">
-                    {localize('com_voice_char_limit', { count: input.length, max: maxInputChars })}
-                  </p>
-                </div>
-              </fieldset>
+              {localize('com_voice_transcribe')}
+            </Button>
+            {actions(stt)}
+          </div>
+          <p aria-live="polite" aria-atomic="true" className="sr-only">
+            {stt.data ? localize('com_voice_transcription_complete') : ''}
+          </p>
+          {stt.data && (
+            <div
+              className="border-border-light space-y-3 border-t pt-6"
+              role="region"
+              aria-label={localize('com_voice_transcript')}
+            >
+              <label htmlFor={`${id}-transcript`} className="text-sm font-medium">
+                {localize('com_voice_transcript')}
+              </label>
+              <Textarea id={`${id}-transcript`} value={stt.data.text} readOnly rows={8} />
               <div className="flex flex-wrap items-center gap-3">
                 <Button
-                  disabled={!input.trim() || tts.busy}
+                  variant="outline"
                   onClick={() => {
-                    void tts.run((signal) =>
-                      speech.mutateAsync({
-                        input,
-                        language: ttsLanguage,
-                        device: ttsDevice,
-                        signal,
-                      }),
-                    );
+                    if (!navigator.clipboard) {
+                      setCopyState('failed');
+                      return;
+                    }
+                    void navigator.clipboard
+                      .writeText(stt.data!.text)
+                      .then(() => setCopyState('copied'))
+                      .catch(() => setCopyState('failed'));
                   }}
                 >
-                  {localize('com_voice_generate')}
+                  {localize('com_voice_copy')}
                 </Button>
-                {actions(tts)}
-              </div>
-              {audioURL && (
-                <div className="space-y-3">
-                  {/* The labeled text input supplies the transcript for generated speech. */}
-                  {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-                  <audio
-                    aria-describedby={`${id}-input`}
-                    aria-label={localize('com_voice_audio')}
-                    controls
-                    src={audioURL}
-                    className="w-full"
-                  />
-                  <a className="underline" href={audioURL} download="speech.wav">
-                    {localize('com_voice_download_audio')}
+                {textURL && (
+                  <a className="underline" href={textURL} download="transcript.txt">
+                    {localize('com_voice_download_text')}
                   </a>
-                </div>
+                )}
+              </div>
+              {copyState && (
+                <p role="status">
+                  {localize(copyState === 'copied' ? 'com_voice_copied' : 'com_voice_copy_failed')}
+                </p>
               )}
-            </section>
+            </div>
+          )}
+        </section>
+        <section
+          aria-labelledby={`${id}-tts-title`}
+          className="border-border-light bg-surface-primary min-w-0 space-y-6 rounded-xl border p-4 sm:p-6"
+        >
+          <h2 id={`${id}-tts-title`} className="text-base font-medium">
+            {localize('com_voice_speech')}
+          </h2>
+          <fieldset disabled={tts.busy} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="flex min-w-0 flex-col gap-2 text-sm font-medium">
+                <label htmlFor={`${id}-tts-device`}>{localize('com_voice_speech_device')}</label>
+                <DeviceSelect
+                  id={`${id}-tts-device`}
+                  value={ttsDevice}
+                  onChange={(value) => {
+                    resetTTS();
+                    setForm((previous) => ({ ...previous, ttsDevice: value }));
+                  }}
+                />
+              </div>
+              <div className="flex min-w-0 flex-col gap-2 text-sm font-medium">
+                <label htmlFor={`${id}-tts-language`}>{localize('com_voice_language')}</label>
+                <select
+                  id={`${id}-tts-language`}
+                  className={fieldControl}
+                  value={ttsLanguage}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === 'ko' || value === 'en') {
+                      resetTTS();
+                      setForm((previous) => ({ ...previous, ttsLanguage: value }));
+                    }
+                  }}
+                >
+                  <option value="ko">{localize('com_voice_korean')}</option>
+                  <option value="en">{localize('com_voice_english')}</option>
+                </select>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor={`${id}-input`} className="text-sm font-medium">
+                {localize('com_voice_input')}
+              </label>
+              <Textarea
+                id={`${id}-input`}
+                rows={8}
+                maxLength={maxInputChars}
+                value={input}
+                onChange={(event) => {
+                  resetTTS();
+                  const input = event.target.value;
+                  setForm((previous) => ({ ...previous, input }));
+                }}
+                aria-describedby={`${id}-chars`}
+              />
+              <p id={`${id}-chars`} className="text-text-secondary text-xs tabular-nums">
+                {localize('com_voice_char_limit', { count: input.length, max: maxInputChars })}
+              </p>
+            </div>
+          </fieldset>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="submit"
+              disabled={!input.trim() || tts.busy}
+              onClick={() => {
+                void tts.run((signal) =>
+                  speech.mutateAsync({
+                    input,
+                    language: ttsLanguage,
+                    device: ttsDevice,
+                    signal,
+                  }),
+                );
+              }}
+            >
+              {localize('com_voice_generate')}
+            </Button>
+            {actions(tts)}
           </div>
-        </div>
-      </main>
-    </div>
+          <p aria-live="polite" aria-atomic="true" className="sr-only">
+            {audioURL ? localize('com_voice_speech_complete') : ''}
+          </p>
+          {audioURL && (
+            <div
+              className="border-border-light space-y-3 border-t pt-6"
+              role="region"
+              aria-label={localize('com_voice_audio')}
+            >
+              {/* The labeled text input supplies the transcript for generated speech. */}
+              {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+              <audio
+                aria-describedby={`${id}-input`}
+                aria-label={localize('com_voice_audio')}
+                controls
+                src={audioURL}
+                className="w-full"
+              />
+              <a className="underline" href={audioURL} download="speech.wav">
+                {localize('com_voice_download_audio')}
+              </a>
+            </div>
+          )}
+        </section>
+      </div>
+    </Workspace>
   );
 }

@@ -51,16 +51,21 @@
          * so a right-to-left interface does not render one frame left-to-right. The list is
          * the right-to-left locales the app ships; i18n.ts reapplies `dir` once it loads. */
         const cookie = document.cookie.match(/(?:^|;\s*)lang=([^;]*)/);
-        let lang = cookie ? cookie[1] : '';
-        if (!lang) {
-          try {
-            lang = localStorage.getItem('lang') || '';
-            lang = JSON.parse(lang);
-          } catch (e) {
-            /* Stored unquoted, or Web Storage denied: the raw value or the browser language. */
+        let lang = '';
+        try {
+          lang = localStorage.getItem('lang') || '';
+          if (lang) {
+            const parsed = JSON.parse(lang);
+            lang = typeof parsed === 'string' && parsed ? parsed : 'auto';
           }
+        } catch (e) {
+          /* Stored unquoted, or Web Storage denied: retain the raw value or use the cookie. */
         }
-        lang = String(lang || navigator.language || '').toLowerCase();
+        lang = lang || (cookie ? cookie[1] : '') || 'auto';
+        if (lang === 'auto') {
+          lang = navigator.language || navigator.languages?.[0] || 'en';
+        }
+        lang = lang.replace(/_/g, '-').toLowerCase();
         if (['ar', 'he', 'fa', 'ug'].indexOf(lang.split(/[-_]/)[0]) !== -1) {
           document.documentElement.dir = 'rtl';
         }

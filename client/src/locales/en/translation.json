@@ -218,8 +218,6 @@
   "com_a11y_chats_alpha_section": "Chats with titles starting with {{letter}}",
   "com_a11y_chats_running_section_other": "{{count}} running chats",
   "com_a11y_chats_running_section_one": "1 running chat",
-  "com_a11y_chats_finished_section_other": "{{count}} finished chats with unread replies",
-  "com_a11y_chats_finished_section_one": "1 finished chat with an unread reply",
   "com_a11y_end": "The AI has finished their reply.",
   "com_a11y_selected": "selected",
   "com_a11y_start": "The AI has started their reply.",
@@ -2807,7 +2805,6 @@
   "com_ui_run_code_error": "There was an error running the code",
   "com_ui_running": "Running...",
   "com_ui_running_chats": "Running",
-  "com_ui_finished_chats": "Finished",
   "com_ui_running_command": "Running command",
   "com_ui_preparing_n_actions": "Preparing {{0}} actions",
   "com_ui_preparing_one_action": "Preparing 1 action",
@@ -3848,7 +3845,6 @@
   "com_ui_code_setup_deny": "Deny setup",
   "com_ui_code_setup_saving": "Saving your decision…",
   "com_ui_terms_accept_failed": "Could not accept the terms. Please try again.",
-  "com_system_one_record_hint": "The model reads only this text before answering. Include everything the decision depends on.",
   "com_system_one_type_choice_help": "Pick the best of 2 to 12 named options. You get the chosen option and each option's probability.",
   "com_system_one_type_noul_help": "A yes-or-no judgment. You get the probability that the answer is yes.",
   "com_system_one_type_score_help": "Rate the record on 2 to 12 steps you describe, lowest first. You get one score, each step's probability, and your step descriptions as a legend.",
@@ -3928,5 +3924,7 @@
   "com_system_one_box_image": "Image with the detected object location",
   "com_system_one_box_coordinates": "Box (%): left {{left}}, top {{top}}, right {{right}}, bottom {{bottom}}",
   "com_system_one_device_help": "CPU keeps the GPU available for chat. GPU is faster for long records and images.",
-  "com_system_one_record_context_hint": "Include any text needed to judge the record or attached images. This field can be empty when an image is attached."
+  "com_system_one_record_context_hint": "Include any text needed to judge the record or attached images. This field can be empty when an image is attached.",
+  "com_voice_transcription_complete": "Transcription complete",
+  "com_voice_speech_complete": "Speech is ready to play"
 }

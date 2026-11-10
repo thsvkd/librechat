@@ -4,7 +4,6 @@ import type { ConversationGroupOptions } from '~/utils/convos';
 import {
   unlistedRunningIds,
   RUNNING_CHATS_GROUP,
-  FINISHED_CHATS_GROUP,
   groupConversationsByStatus as partitionGroups,
 } from '../running';
 import { groupConversations } from '~/utils/convos';
@@ -213,7 +212,7 @@ describe('groupConversationsByStatus finished chats', () => {
       ...read,
     }) as TConversation;
 
-  it('lists a reply that arrived unseen under Finished, after Running and before the dates', () => {
+  it('keeps an older unseen reply in chronological order below newer chats', () => {
     const newest = convo('newest', 0);
     const running = convo('running', 1);
     const unseen = replied('unseen', 3);
@@ -225,19 +224,32 @@ describe('groupConversationsByStatus finished chats', () => {
     );
 
     expect(groups[0]).toEqual([RUNNING_CHATS_GROUP, [running]]);
-    expect(groups[1]).toEqual([FINISHED_CHATS_GROUP, [unseen]]);
-    expect(ids(groups)).toEqual(['running', 'unseen', 'newest', 'seen']);
+    expect(groups.slice(1)).toEqual(groupConversations([newest, seen, unseen], newestFirst));
+    expect(ids(groups)).toEqual(['running', 'newest', 'seen', 'unseen']);
+    expect(unseen.lastSeenAt).toBe(UNSEEN_REPLY_WATERMARK);
   });
 
-  it('shows Finished with no chat running', () => {
-    const groups = groupConversationsWithRunning(
-      [convo('newest', 0), replied('unseen', 2)],
-      new Set(),
+  it('preserves date groups when only finished replies are unseen', () => {
+    const dated = groupConversations(
+      [convo('newest', 0), replied('unseen', 2), replied('older', 45)],
       newestFirst,
     );
 
-    expect(groups.map(([name]) => name)[0]).toBe(FINISHED_CHATS_GROUP);
-    expect(ids(groups)).toEqual(['unseen', 'newest']);
+    expect(partitionGroups(dated, new Set(), newestFirst)).toBe(dated);
+    expect(ids(dated)).toEqual(['newest', 'unseen', 'older']);
+  });
+
+  it('returns a newly finished unseen run to its recent activity position', () => {
+    const newer = convo('newer', 0);
+    const finished = replied('finished', 2);
+    const dated = groupConversations([newer, finished], newestFirst);
+
+    expect(partitionGroups(dated, new Set(['finished']), newestFirst)[0]).toEqual([
+      RUNNING_CHATS_GROUP,
+      [finished],
+    ]);
+    expect(partitionGroups(dated, new Set(), newestFirst)).toBe(dated);
+    expect(ids(partitionGroups(dated, new Set(), newestFirst))).toEqual(['newer', 'finished']);
   });
 
   it('keeps a running chat under Running even while its previous reply is unseen', () => {
@@ -277,30 +289,14 @@ describe('groupConversationsByStatus finished chats', () => {
     },
   );
 
-  it('keeps a reminder written by an older replica in its date group', () => {
-    const confirmed = replied('mixed-replica', 1);
-    expect(partitionGroups([['Today', [confirmed]]], new Set(), newestFirst)[0][0]).toBe(
-      FINISHED_CHATS_GROUP,
-    );
-    const seen = { ...confirmed, lastSeenAt: new Date().toISOString() };
-    const unread = { ...seen, lastSeenAt: undefined };
-    const restored = JSON.parse(JSON.stringify(unread)) as TConversation;
-    expect(restored.isMarkedUnread).toBe(false);
-    const dated = groupConversations([restored], newestFirst);
-    expect(partitionGroups(dated, new Set(), newestFirst)).toBe(dated);
-    const nextReply = { ...restored, lastSeenAt: UNSEEN_REPLY_WATERMARK };
-    expect(partitionGroups([['Today', [nextReply]]], new Set(), newestFirst)[0][0]).toBe(
-      FINISHED_CHATS_GROUP,
-    );
-  });
-
-  it('shows a new confirmed reply after an unknown legacy reminder', () => {
+  it('keeps confirmed and legacy unread replies together in date order', () => {
     const legacy = replied('legacy', 1, { isMarkedUnread: undefined });
-    const confirmed = replied('confirmed', 0);
-    const dated = groupConversations([confirmed, legacy], newestFirst);
-    const groups = partitionGroups(dated, new Set(), newestFirst);
-    expect(groups[0]).toEqual([FINISHED_CHATS_GROUP, [confirmed]]);
-    expect(groups.slice(1)).toEqual(groupConversations([legacy], newestFirst));
+    const confirmed = replied('confirmed', 2);
+    const newer = convo('newer', 0);
+    const dated = groupConversations([newer, legacy, confirmed], newestFirst);
+
+    expect(partitionGroups(dated, new Set(), newestFirst)).toBe(dated);
+    expect(ids(dated)).toEqual(['newer', 'legacy', 'confirmed']);
   });
 
   it.each([

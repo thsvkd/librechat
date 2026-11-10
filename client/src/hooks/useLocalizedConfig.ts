@@ -1,4 +1,6 @@
 import { useRecoilValue } from 'recoil';
+import { useTranslation } from 'react-i18next';
+import { normalizeLocale } from '~/locales/i18n';
 import store from '~/store';
 
 type LocalizedValue = string | Record<string, string> | undefined;
@@ -11,6 +13,15 @@ type LocalizedValue = string | Record<string, string> | undefined;
  */
 export default function useLocalizedConfig() {
   const lang = useRecoilValue(store.lang);
+  const { i18n } = useTranslation();
+  const browserLanguage =
+    (typeof navigator !== 'undefined' && (navigator.language || navigator.languages?.[0])) ||
+    i18n.language;
+  const automaticLanguage =
+    normalizeLocale(browserLanguage) === normalizeLocale(i18n.language)
+      ? browserLanguage
+      : i18n.language;
+  const resolvedLanguage = lang === 'auto' ? automaticLanguage : lang;
 
   /**
    * Resolves a localized config value.
@@ -26,11 +37,17 @@ export default function useLocalizedConfig() {
       return value;
     }
     // Extract base language code (e.g., 'de' from 'de-DE')
-    const baseLang = lang?.split('-')[0] ?? 'en';
+    const normalized = normalizeLocale(resolvedLanguage);
+    const baseLang = normalized.split('-')[0];
 
     // Try exact locale (de-DE), then base language (de), then 'en', then first available
     return (
-      (lang && value[lang]) || value[baseLang] || value['en'] || Object.values(value)[0] || fallback
+      value[resolvedLanguage] ||
+      value[normalized] ||
+      value[baseLang] ||
+      value['en'] ||
+      Object.values(value)[0] ||
+      fallback
     );
   };
 }

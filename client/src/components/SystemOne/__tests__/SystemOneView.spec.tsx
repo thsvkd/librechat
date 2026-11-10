@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { TSystemOneResponse } from 'librechat-data-provider';
+import { changeLanguageSafely } from '~/locales/i18n';
 import SystemOneView from '../SystemOneView';
 
 type Decision = {
@@ -150,7 +151,8 @@ describe('SystemOneView', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('shows a score with each step beside its description', () => {
+  it('formats scores for the selected language and shows each step description', async () => {
+    await changeLanguageSafely('de');
     mockDecision.data = {
       type: 'score',
       score: 1.4,
@@ -159,9 +161,11 @@ describe('SystemOneView', () => {
       legend: { '1': 'Low', '2': 'High' },
     };
     renderView();
+    expect(screen.getByText('com_system_one_score_value:1,40')).toBeInTheDocument();
     expect(screen.getByText('1: Low')).toBeInTheDocument();
     expect(screen.getByText('2: High')).toBeInTheDocument();
     expect(screen.getByText('com_system_one_result_score')).toBeInTheDocument();
+    await changeLanguageSafely('en');
   });
 
   it('marks the form busy while the model answers', () => {
@@ -169,6 +173,15 @@ describe('SystemOneView', () => {
     const { container } = renderView();
     expect(container.querySelector('form')).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('button', { name: /com_system_one_asking/ })).toBeInTheDocument();
+  });
+
+  it('announces processing instead of showing the previous answer during a new request', () => {
+    mockDecision.data = answer;
+    mockDecision.isLoading = true;
+    renderView();
+    expect(screen.getByRole('status')).toHaveTextContent('com_system_one_asking');
+    expect(screen.queryByText('p1', { selector: 'p' })).not.toBeInTheDocument();
+    expect(screen.getByRole('radiogroup')).toHaveAccessibleName('com_system_one_question_type');
   });
 
   it.each([

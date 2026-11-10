@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { Button, Spinner } from '@librechat/client';
+import Upload from '~/components/Media/Upload';
 import { prepareImage } from './prepare';
 import { useLocalize } from '~/hooks';
 
@@ -60,13 +61,12 @@ export default function Images({
       <label htmlFor={id} className="text-sm font-medium">
         {localize('com_system_one_images')}
       </label>
-      <input
+      <Upload
         id={id}
-        type="file"
+        buttonLabel={localize('com_ui_upload_files')}
         accept="image/png,image/jpeg,image/webp,image/gif"
         multiple
         disabled={disabled || busy || images.length >= maxImages}
-        className="text-text-secondary block w-full text-sm"
         aria-describedby={`${id}-help`}
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []);

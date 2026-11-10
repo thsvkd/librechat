@@ -4,7 +4,9 @@ import {
   formatDate,
   EXPIRY_NEVER,
   DEFAULT_EXPIRY,
+  formatRelativeTime,
 } from '../utils';
+import { changeLanguageSafely } from '~/locales/i18n';
 
 describe('computeExpiresAt', () => {
   it('returns null for the never option', () => {
@@ -45,12 +47,25 @@ describe('getExpiryStatus', () => {
 });
 
 describe('formatDate', () => {
+  afterEach(async () => {
+    await changeLanguageSafely('en');
+  });
+
   it('formats a valid ISO date', () => {
     expect(formatDate('2026-06-01T00:00:00Z')).toContain('2026');
   });
 
   it('returns an empty string for invalid input', () => {
     expect(formatDate('garbage')).toBe('');
+  });
+
+  it('localizes API key dates and relative times with the interface language', async () => {
+    await changeLanguageSafely('ko');
+    jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-06-04T12:00:00').getTime());
+
+    expect(formatDate('2026-06-01T12:00:00')).toBe('2026년 6월 1일');
+    expect(formatRelativeTime('2026-06-01T12:00:00')).toBe('3일 전');
+    expect(formatRelativeTime('garbage')).toBe('');
   });
 });
 
