@@ -8,7 +8,7 @@ on:
       - '!.github/workflows/**'
       - '.github/workflows/playwright-mock.yml'
   schedule:
-    - cron: '0 5 * * *'
+    - cron: '0 5 * * 1' # weekly (Mon): daily runs cost ~150 job-min each on a mostly idle repo
   workflow_dispatch:
     inputs:
       reason:
